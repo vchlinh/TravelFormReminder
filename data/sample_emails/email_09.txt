@@ -1,0 +1,31 @@
+Email ID: sample_009
+From: reservations@example.com
+Subject: Your reservation has been cancelled
+Received: 2026-12-07T14:30:00+01:00
+
+Booking cancellation confirmation
+
+Dear Student A,
+
+As requested, your reservation at Central City Hostel has been successfully cancelled.
+
+Booking reference: CANCEL123
+
+Original reservation details:
+
+Property: Central City Hostel
+Location: Vienna, Austria
+Check-in: Friday, December 11, 2026
+Check-out: Sunday, December 13, 2026
+Number of guests: 1
+
+Reservation status: CANCELLED
+
+You do not need to take any further action.
+
+Any applicable refund will be processed within 5-10 business days.
+
+We hope to welcome you another time.
+
+Kind regards,
+Reservations Team

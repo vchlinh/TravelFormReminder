@@ -1,0 +1,49 @@
+Email ID: sample_003
+From: jizdenky@regiojet.cz
+Subject: RegioJet: Electronic ticket 5551234567 (Fri 10/9/26 2:58 PM Budapest -> Prague)
+Received: 2026-09-29T10:44:48+02:00
+
+Electronic ticket 5551234567
+
+Number of passengers (used tariffs): 1 (Adult 18-64 years)
+Passengers: Student A
+
+Route
+
+Date
+Station/Transfer
+Arrival
+Departure
+Platf.
+Connection
+Coach/Seats
+
+Fri 10/9/26 Budapest, Kelenföld 2:58 PM Budapest → Prague (RJ, RJ 1036)
+[1/14]
+
+Prague, MS 9:58 PM
+
+Price: 24.90 EUR
+
+Cancellation terms: more than 15 minutes: 0 %, less than 15 minutes: not possible
+
+Rebook terms: more than 15 minutes: by cancellation for 0 EUR, less than 15 minutes: not possible
+
+Fare: Low cost (2nd cl.)
+
+Important information:
+
+- You have chosen a seat in the LOW COST class. In this class, you will receive free bottled water Rajec and refreshments from the full on-board menu, which you can purchase via the mobile app.
+
+Operators:
+
+- RJ - RegioJet a.s., ID: 28333187, internet: www.regiojet.cz, phone: +420 222 222 221
+
+You can manage your ticket online (you will need a ticket number to log in)
+
+You only need to have the ticket number or QR code to get on the board unless the conditions say otherwise.
+
+Yours sincerely
+RegioJet
+www.regiojet.cz
+phone: +420 222 222 221

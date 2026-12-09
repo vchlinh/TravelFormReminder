@@ -1,0 +1,76 @@
+Email ID: sample_006
+From: Itinerary@ryanair.com
+Subject: Ryanair Travel Itinerary
+Received: 2026-10-10T18:33:35+00:00
+
+myRyanair
+
+Destination::
+
+Budapest
+
+Reservation:
+
+DEF456
+
+Your flight information
+
+To Budapest FR3164
+
+Milan (Bergamo) -
+Budapest
+
+Thu, 29 Oct 26
+
+Departure time - 16:40
+
+Arrival time - 18:15
+
+(BGY) -
+(BUD)
+
+Passenger(s):
+
+Ms STUDENT C
+
+Flight out: FR3164 16B, Priority & 2 Cabin Bags
+
+Ms STUDENT A
+
+Flight out: FR3164 16C, Priority & 2 Cabin Bags
+
+Ms STUDENT B
+
+Flight out: FR3164 16A, Priority & 2 Cabin Bags
+
+[Check in now]
+
+Need to make a change?
+
+Change your name, flights and more in your myRyanair account.
+
+[Manage Booking]
+
+You must download the Ryanair App to access your digital boarding pass.
+
+We no longer accept printed boarding passes.
+
+Ryanair Travel Essentials
+
+Airport Transfers
+
+Private car, bus, shuttle or train? How you get to your destination is up to you.
+
+Car Hire
+
+Parking at the airport
+
+Travel Insurance
+
+Secure peace of mind for your trip by adding Travel Insurance.
+
+Day of Travel App Assistant
+
+When it's time to fly, our Day of Travel Assistant will make your journey through the airport easier.
+
+2026 Ryanair DAC

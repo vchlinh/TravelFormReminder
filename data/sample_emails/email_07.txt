@@ -1,0 +1,88 @@
+Email ID: sample_007
+From: info@change.ryanair.com
+Subject: We’re sorry the scheduled time of your flight(s) has been changed. DEF456
+Received: 2026-10-06T16:01:49
+
+Reservation
+
+DEF456
+
+Hello Student C,
+
+We’re sorry to inform you that there has been a time change to your Ryanair booking. Please note that as a result of this time change your flight(s) may depart on a different date than originally booked.
+
+Please find new details of your flight(s) below. If you’re travelling with others, please inform them of the changes. We sincerely apologise for any inconvenience caused.
+
+However, you now have several options you can avail of, including accepting the new departure time, changing your flight for free, or applying for a full refund of the cost of your ticket.
+
+1. Accept flight(s) time change
+
+Your Old Flight Details
+
+Reservation DEF456
+
+Outbound journey
+
+Flight FR2107
+
+Departure
+
+29Oct2026
+
+0830
+
+Arrival
+
+29Oct2026
+
+1005
+
+Milan (Bergamo)
+
+Budapest
+
+Your New Flight Details
+
+Reservation DEF456
+
+Outbound journey
+
+Flight FR2107
+
+Departure
+
+29Oct2026
+
+0635
+
+Arrival
+
+29Oct2026
+
+0810
+
+Milan (Bergamo)
+
+Budapest
+
+[Accept flight change]
+
+If you have already downloaded your digital boarding pass through the Ryanair App, please download it again to ensure your digital boarding pass shows the updated scheduled departure and arrival time.
+
+2. Change your flight for free
+
+You can choose to change your flight to the next available flight on the same route or to a flight departing three days before or three days after your new departure time.
+
+3. Apply for refund
+
+You can cancel your reservation and claim a full refund of your unused flight(s).
+
+You will receive your refund within 24 hours of completing the refund process.
+
+We would like to take this opportunity to apologise again for the inconvenience caused by the change to your flight(s).
+
+Thank you for choosing Ryanair and we look forward to welcoming you on board again soon.
+
+Yours sincerely,
+
+The Ryanair Customer Service Team

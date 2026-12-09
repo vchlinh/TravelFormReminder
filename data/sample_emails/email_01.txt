@@ -1,0 +1,65 @@
+Email ID: sample_001
+From: noreply@booking.flixbus.com
+Subject: Booking Confirmation #1234567890
+Received: 2026-11-15T10:30:49+00:00
+
+Booking Confirmed!
+
+Booking Number: 1234567890
+
+[Icon View your ticket]
+[Icon View Invoice]
+
+Fri, Nov 27, 2026
+
+FlixBus
+
+Departure
+
+Station
+Budapest Népliget bus station
+
+Time
+
+06:45 AM
+
+Arrival
+
+Station
+Ljubljana bus station
+
+Time
+
+12:50 PM
+
+Sun, Nov 29, 2026
+
+FlixBus
+
+Departure
+
+Station
+Ljubljana bus station
+
+Time
+
+01:10 PM
+
+Arrival
+
+Station
+Budapest Kelenföld bus station
+
+Time
+
+07:20 PM
+
+Carry valid ID/passport and check potential visa requirements.
+
+Real-time updates!
+
+Track your bus and receive timely notifications with our App.
+
+[Get our App]
+
+© FlixBus Inc.
