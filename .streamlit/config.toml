@@ -1,0 +1,16 @@
+[server]
+address = "127.0.0.1"
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "light"
+primaryColor = "#467539"
+backgroundColor = "#fafaf7"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#0e0f0c"
+font = "sans-serif"
+baseFontSize = 17
+baseRadius = "large"
+buttonRadius = "full"

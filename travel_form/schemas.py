@@ -176,7 +176,7 @@ class TransportationChoice(Schema):
     other_description: Text | None = None
 
 
-# This draft is for the later form-filling stage. The current CLI outputs EmailExtraction.
+# Streamlit edits this draft. The Stage 1 CLI still outputs EmailExtraction.
 class AITTravelForm(Schema):
     """Editable answers in form order. Required answers may be missing in a draft."""
 

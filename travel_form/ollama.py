@@ -20,7 +20,7 @@ class OllamaClient:
         self.model = "gemma3:4b"
 
     def extract(self, system_prompt: str, email_content: str, schema: type[Output]) -> Output:
-        # extract_email() calls this method for both model steps. With BookingRelevance,
+        # extract_email_text() calls this method for both model steps. With BookingRelevance,
         # the schema asks for a yes-or-no answer. With EmailFacts, it asks for booking details.
         # Pydantic turns the chosen class into JSON Schema for Ollama's format parameter.
         output_schema = schema.model_json_schema()
@@ -67,7 +67,7 @@ class OllamaClient:
             raise OllamaError("Ollama returned a malformed or incomplete chat response.") from None
 
         # Turn that string into a Python BookingRelevance or EmailFacts object and return
-        # it to extract_email(). Invalid answers raise OllamaError before the flow continues.
+        # it to the extractor. Invalid answers raise OllamaError before the flow continues.
         try:
             return schema.model_validate_json(content)
         except ValidationError as error:

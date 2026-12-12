@@ -82,7 +82,14 @@ Return the boolean and a short verbatim excerpt that supports your answer, if av
 
 def read_email(path: Path) -> tuple[EmailMetadata, str]:
     """Parse UTF-8 header lines followed by a blank line and the message body."""
-    header_block, separator, body = path.read_text(encoding="utf-8-sig").partition("\n\n")
+    return parse_email(path.read_text(encoding="utf-8-sig"))
+
+
+def parse_email(text: str) -> tuple[EmailMetadata, str]:
+    """Parse saved email text from a path or an in-memory upload."""
+    header_block, separator, body = text.removeprefix("\ufeff").replace(
+        "\r\n", "\n",
+    ).replace("\r", "\n").partition("\n\n")
     if not separator:
         raise ValueError("Expected email headers, a blank line, and a message body.")
 
@@ -152,9 +159,13 @@ def check_evidence(metadata: EmailMetadata, body: str, facts: EmailFacts) -> lis
 
 
 def extract_email(path: Path, client: OllamaClient) -> EmailExtraction:
+    return extract_email_text(path.read_text(encoding="utf-8-sig"), client)
+
+
+def extract_email_text(text: str, client: OllamaClient) -> EmailExtraction:
     # 1. Read the file into header metadata and body text. The model gets the subject
     #    and body. Python keeps the source ID for the final record.
-    metadata, body = read_email(path)
+    metadata, body = parse_email(text)
     content = f"Subject: {metadata.subject or ''}\n\nBody:\n{body}"
     # 2. Call OllamaClient.extract() in ollama.py with the small BookingRelevance schema.
     #    The hotel example can come back with has_specific_booking=True.

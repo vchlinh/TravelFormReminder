@@ -1,9 +1,10 @@
 # AIT Travel Form Assistant
 
-Stage 1 extracts structured travel facts from saved booking emails using the local
-`gemma3:4b` model. It processes each email independently, including historical bookings.
-The results are intended for review and future use in completing the AIT Weekend
-Travel Form. See the [travel form](docs/travel_form.md) and [project proposal](docs/proposal.md).
+Review saved booking emails and prepare an editable AIT Weekend Travel Form.
+Stage 1 extracts facts from each email using local `gemma3:4b`. Stage 2 adds a
+Streamlit interface for reviewing those facts and drafting answers. See the
+[travel form](docs/travel_form.md), [project proposal](docs/proposal.md), and
+[progress log](PROGRESS.md).
 
 ## Setup
 
@@ -26,7 +27,31 @@ local model. To run the server with cloud features disabled, start it with
 `OLLAMA_NO_CLOUD=1 ollama serve`, or configure an existing Ollama app or service
 using the [Ollama local-only instructions](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features).
 
-## Extract saved emails
+## Run the Streamlit app
+
+```bash
+python -m streamlit run app.py
+```
+
+Open `http://127.0.0.1:8501` with Ollama running.
+
+1. Select sample emails or upload saved UTF-8 `.txt` emails. Click **Extract bookings**.
+   If a file fails, correct it and click again. Successful results stay in the session.
+2. Read the booking cards and expand **Original email and evidence** whenever a
+   detail needs review. Select the legs and stays that belong to one trip.
+3. Choose your weekend plans, review the suggestions, and fill in missing answers.
+   **Reset suggestions** clears your edits to fields that can be prefilled. Your
+   name, weekend choice, companions, additional information, and any description
+   of other transportation stay as entered.
+4. Once the visible required answers are complete, copy the text from the preview
+   or choose **Download answers**. **Clear session** clears the current session's
+   selections, uploads, results, and edits.
+
+The app keeps uploaded text and drafts in server memory for the current browser
+session. Edits survive normal Streamlit reruns. Reloading or closing the session
+can lose them, so download the answers before leaving if you want to keep them.
+
+## Extract saved emails from the CLI
 
 ```bash
 python main.py --file data/sample_emails/email_01.txt
@@ -79,7 +104,11 @@ passenger names, booking references, and excerpts from private emails.
 `AITTravelForm` is an editable draft schema in form order. Its required-field
 check follows the weekend-plan choice. The AIT form expects the two Budapest
 date/time answers as `MM/DD/YYYY hh:mm AM/PM`. The draft stores Python datetimes.
-Stage 1 produces per-email facts. A later stage can use them to populate that draft.
+`travel_form/form_preparation.py` prepares suggestions from the selected bookings.
+It uses fields with matching evidence, leaves unsupported and ambiguous values
+blank, and withholds details from records with a possible cancellation or
+unresolved schedule change. The app keeps suggestions and manual edits separate
+from the original extraction.
 
 ## Tests
 
@@ -89,8 +118,11 @@ python -m pytest -q
 RUN_OLLAMA_TESTS=1 python -m pytest -q tests/test_ollama_integration.py
 ```
 
-The default run tests parsing, schemas, provenance, evidence checks, and Ollama
-error handling with local mocks. The opt-in smoke tests use the installed model
+The default run tests parsing, schemas, provenance, evidence checks, Ollama
+error handling with local mocks, and form preparation. Stage 2 verification passed
+27 tests including the 3 live Ollama checks, a local Streamlit startup check, and a headless widget smoke
+check covering partial failures, edits, reset, and clearing the session. The
+opt-in smoke tests use the installed model
 for promotion, cancellation, and embedded-instruction examples. The ten sample
 emails are a development dataset. Check accuracy on separate emails before
 drawing conclusions about other providers or formats.
@@ -110,4 +142,6 @@ drawing conclusions about other providers or formats.
   Transport times are local clock times. A missing timezone or arrival date needs
   review before comparing times across cities.
 - Review schedule changes and subsequent confirmations together before selecting
-  an active itinerary. Stage 1 preserves the separate records for later consolidation.
+  an active itinerary. The interface flags possible links using shared references
+  and matching booking details. Check notices manually when references are
+  missing or incorrect.

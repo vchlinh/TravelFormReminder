@@ -1,1 +1,2 @@
 pydantic>=2.10,<3
+streamlit>=1.50,<2
