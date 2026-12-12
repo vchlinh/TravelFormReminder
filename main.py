@@ -20,6 +20,8 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path, help="Also save the JSON in this directory.")
     args = parser.parse_args()
 
+    # Follow --file data/sample_emails/email_10.txt from here. paths holds just that file.
+    # --all fills the same list with every sample, and the loop handles each one separately.
     paths = sorted(SAMPLE_DIRECTORY.glob("*.txt")) if args.all else [args.file]
     if not paths:
         print("No sample emails found.", file=sys.stderr)
@@ -30,15 +32,20 @@ def main() -> int:
     failed = False
     for path in paths:
         try:
+            # Next stop is extract_email() in travel_form/extraction.py.
+            # It takes a path and returns an EmailExtraction with metadata, facts, and evidence.
             result = extract_email(path, client)
         except (OSError, ValueError, OllamaError) as error:
+            # A failed email goes to stderr. The loop can still collect results for later files.
             print(f"{path.name}: {error}", file=sys.stderr)
             failed = True
         else:
+            # Back from extract_email(), turn the Python record into a JSON-ready dictionary.
             results.append(result.model_dump(mode="json"))
 
     if not results:
         return 1
+    # Print one record for --file or the whole list for --all. Saving writes that same JSON.
     data = results if args.all else results[0]
     output = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
     print(output, end="")

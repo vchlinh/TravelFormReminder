@@ -93,6 +93,7 @@ def read_email(path: Path) -> tuple[EmailMetadata, str]:
             raise ValueError("Each saved email header must have a name and a value.")
         headers[name.strip().casefold()] = value.strip()
 
+    # The header "Email ID: sample_010" becomes metadata.email_id for the hotel example.
     email_id = headers.get("email id") or headers.get("message-id")
     if not email_id:
         raise ValueError("The saved email must have an Email ID or Message-ID header.")
@@ -115,8 +116,10 @@ def read_email(path: Path) -> tuple[EmailMetadata, str]:
 
 
 def check_evidence(metadata: EmailMetadata, body: str, facts: EmailFacts) -> list[FieldEvidence]:
-    # Fold line breaks and runs of whitespace while preserving spelling and punctuation.
+    # Compare each proposed quote against the subject and body with whitespace folded.
     sources = [re.sub(r"\s+", " ", source) for source in (metadata.subject or "", body)]
+    # Walk the top-level facts first, then each leg and stay. For the hotel example,
+    # the prefix accommodations[0]. gives the path accommodations[0].check_out_date.
     records: list[tuple[str, SupportedFacts]] = [("", facts)]
     records.extend((f"transportation[{i}].", leg) for i, leg in enumerate(facts.transportation))
     records.extend((f"accommodations[{i}].", stay) for i, stay in enumerate(facts.accommodations))
@@ -128,6 +131,8 @@ def check_evidence(metadata: EmailMetadata, body: str, facts: EmailFacts) -> lis
         quoted_fields = set()
         for quote in record.evidence:
             excerpt = re.sub(r"\s+", " ", quote.excerpt)
+            # If Gemma quotes "December 13, 2026" for checkout, this checks for those words.
+            # "matched" confirms the quote appears. A reader still needs to check what it supports.
             match = any(excerpt in source for source in sources)
             for name in quote.fields:
                 quoted_fields.add(name)
@@ -138,6 +143,7 @@ def check_evidence(metadata: EmailMetadata, body: str, facts: EmailFacts) -> lis
                     field=prefix + name, source_email_id=metadata.email_id,
                     excerpt=quote.excerpt, status=status,
                 ))
+        # Each populated field without a proposed quote gets a "missing" evidence entry.
         for name in sorted(fields - quoted_fields):
             checked.append(FieldEvidence(
                 field=prefix + name, source_email_id=metadata.email_id, status="missing",
@@ -146,9 +152,15 @@ def check_evidence(metadata: EmailMetadata, body: str, facts: EmailFacts) -> lis
 
 
 def extract_email(path: Path, client: OllamaClient) -> EmailExtraction:
+    # 1. Read the file into header metadata and body text. The model gets the subject
+    #    and body. Python keeps the source ID for the final record.
     metadata, body = read_email(path)
     content = f"Subject: {metadata.subject or ''}\n\nBody:\n{body}"
+    # 2. Call OllamaClient.extract() in ollama.py with the small BookingRelevance schema.
+    #    The hotel example can come back with has_specific_booking=True.
     relevance = client.extract(RELEVANCE_PROMPT, content, BookingRelevance)
+    # 3. For a booking, send the same text again and ask for EmailFacts. A hotel stay
+    #    can land in facts.accommodations[0]. For a promotion, build an unrelated record here.
     if relevance.has_specific_booking:
         facts = client.extract(SYSTEM_PROMPT, content, EmailFacts)
     else:
@@ -162,4 +174,6 @@ def extract_email(path: Path, client: OllamaClient) -> EmailExtraction:
             status=BookingStatus.NOT_APPLICABLE,
             evidence=evidence,
         )
+    # 4. Check the quotes against the original text, attach the source ID to each
+    #    evidence entry, and return the combined record to main.py.
     return EmailExtraction(metadata=metadata, facts=facts, evidence=check_evidence(metadata, body, facts))

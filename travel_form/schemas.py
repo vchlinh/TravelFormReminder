@@ -19,7 +19,7 @@ def validate_local_time(value: time) -> time:
     return value
 
 
-# JSON Schema's standard time format expects an offset. Booking times are local.
+# This contract describes HH:MM to Ollama and checks the parsed clock time in Python.
 LocalTime = Annotated[
     time,
     AfterValidator(validate_local_time),
@@ -29,9 +29,11 @@ LocalTime = Annotated[
 
 
 class Schema(BaseModel):
+    # Reject unexpected keys and use strict type checks when reading answers.
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
+# read_email() fills this from the file headers and passes it back with the body text.
 class EmailMetadata(Schema):
     email_id: Text
     subject: Text | None = None
@@ -69,6 +71,8 @@ class EvidenceQuote(Schema):
 
 
 class SupportedFacts(Schema):
+    # check_evidence() reads these proposed quotes. exclude=True leaves them out of
+    # the serialized facts because the final record has a separate checked evidence list.
     evidence: list[EvidenceQuote] = Field(default_factory=list, exclude=True)
 
 
@@ -83,6 +87,7 @@ class TransportationSegment(SupportedFacts):
     departure_city: Text | None = None
     departure_location: Text | None = None
     departure_code: Text | None = None
+    # A ticket can give a date without a time, and an overnight trip can end on a different day.
     departure_date: date | None = None
     departure_time: LocalTime | None = None
     arrival_city: Text | None = None
@@ -112,6 +117,8 @@ class AccommodationBooking(SupportedFacts):
     guest_count: Annotated[int, Field(gt=0)] | None = None
 
 
+# The detailed model call returns this object. For the hotel example, a checkout
+# date goes into accommodations[0].check_out_date as a Python date.
 class EmailFacts(SupportedFacts):
     """The model may propose facts and quotes. Python supplies all provenance."""
 
@@ -125,6 +132,7 @@ class EmailFacts(SupportedFacts):
 
     @model_validator(mode="after")
     def check_classification(self):
+        # This rule depends on several fields, so it runs after their individual type checks.
         unrelated = self.booking_type == BookingType.UNRELATED
         if unrelated != (self.status == BookingStatus.NOT_APPLICABLE):
             raise ValueError("Only unrelated emails have not_applicable status.")
@@ -136,11 +144,14 @@ class EmailFacts(SupportedFacts):
         return self
 
 
+# The first model response gives extract_email() the flag it uses to choose its next branch.
 class BookingRelevance(Schema):
     has_specific_booking: bool
     excerpt: Text | None = None
 
 
+# check_evidence() turns a proposed quote into one of these entries with a field
+# path, the source email ID from EmailMetadata, and the result of the quote check.
 class FieldEvidence(Schema):
     field: str
     source_email_id: Text
@@ -148,6 +159,7 @@ class FieldEvidence(Schema):
     status: Literal["matched", "not_found", "missing", "unknown_field"]
 
 
+# extract_email() assembles these three pieces. main.py converts this record to JSON.
 class EmailExtraction(Schema):
     metadata: EmailMetadata
     facts: EmailFacts
@@ -164,6 +176,7 @@ class TransportationChoice(Schema):
     other_description: Text | None = None
 
 
+# This draft is for the later form-filling stage. The current CLI outputs EmailExtraction.
 class AITTravelForm(Schema):
     """Editable answers in form order. Required answers may be missing in a draft."""
 
@@ -179,6 +192,7 @@ class AITTravelForm(Schema):
     additional_info: Text | None = None
 
     def missing_required_fields(self) -> list[str]:
+        # Draft fields can be empty. This method checks what's needed before form submission.
         required = ["name", "weekend_plan"]
         if self.weekend_plan == WeekendPlan.TRAVELING:
             required.extend([
