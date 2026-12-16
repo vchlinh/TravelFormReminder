@@ -7,12 +7,12 @@ from travel_form.schemas import (
 )
 
 
-def sample(email_id, details=None, status=BookingStatus.CONFIRMED):
+def sample(email_id, details=None, status=BookingStatus.CONFIRMED, *, sender=None):
     is_stay = isinstance(details, AccommodationBooking)
     collection = "accommodations" if is_stay else "transportation"
     values = {collection: [details]} if details else {}
     return EmailExtraction(
-        metadata=EmailMetadata(email_id=email_id),
+        metadata=EmailMetadata(email_id=email_id, sender=sender),
         facts=EmailFacts(
             booking_type=BookingType.ACCOMMODATION if is_stay else BookingType.TRANSPORTATION,
             status=status, booking_references=["REFERENCE"], **values,
@@ -63,6 +63,21 @@ def test_partial_bookings_keep_known_details_in_the_draft():
     assert draft.accommodations == "Vienna, 7 Example Street"
     assert draft.departure_from_budapest is draft.return_to_budapest is None
     assert len(notes) == 2
+
+
+def test_companions_come_from_named_personal_senders_on_usable_bookings():
+    senders = [
+        "Alex Kim <alex.kim@gmail.com>", "Alex Kim <alex.kim@gmail.com>",
+        "Sam Lee <sam@outlook.com>", "Ticket Office <ticket@rail.example>",
+        "Booking Bot <no-reply@gmail.com>", "nameless@gmail.com",
+    ]
+    bookings = [
+        booking_records(str(index), sample(str(index), train(), sender=sender))[0]
+        for index, sender in enumerate(senders)
+    ]
+    blocked = booking_records("blocked", sample("blocked", train(), sender="Pat <pat@icloud.com>"))[0]
+    draft, _ = prepare_form([*bookings, blocked], {blocked.key: ["Conflicting booking"]})
+    assert draft.companions == "Alex Kim\nSam Lee"
 
 
 def test_cancellation_blocks_its_own_details_and_matching_confirmation():

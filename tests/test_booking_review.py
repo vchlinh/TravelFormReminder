@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 from runpy import run_path
 
@@ -115,7 +116,7 @@ def test_booking_card_shows_source_metadata_and_gmail_link():
 
 def test_selecting_a_booking_fills_the_editable_travel_draft():
     saved = EmailExtraction.model_validate_json('''{
-      "metadata": {"email_id": "sample"},
+      "metadata": {"email_id": "sample", "sender": "Alex Kim <alex.kim@gmail.com>"},
       "facts": {"booking_type": "transportation", "status": "confirmed", "transportation": [{
         "departure_city": "Budapest", "arrival_city": "Venice", "departure_date": "2026-10-25",
         "departure_time": "05:55", "arrival_time": "07:15", "mode": "plane", "service_number": "FR 629"
@@ -126,17 +127,41 @@ def test_selecting_a_booking_fills_the_editable_travel_draft():
     app.run()
     assert app.radio(key="answer:weekend_plan").value is None
 
-    app.checkbox[0].check().run()
+    app.date_input[0].set_value(date(2026, 10, 23)).run()
 
     assert not app.exception
     assert app.radio(key="answer:weekend_plan").value is WeekendPlan.TRAVELING
     assert app.text_input(key="answer:departure_from_budapest").value == "10/25/2026 05:55 AM"
     assert app.text_area(key="answer:transportation_numbers").value == "Budapest - Venice · FR 629"
     assert not app.text_input(key="answer:return_to_budapest").value
+    assert app.text_area(key="answer:companions").value == "Alex Kim"
+    app.text_area(key="answer:companions").set_value("Sam Lee").run()
+    assert app.text_area(key="answer:companions").value == "Sam Lee"
 
     app.radio(key="answer:weekend_plan").set_value(WeekendPlan.STAYING).run()
     assert app.radio(key="answer:weekend_plan").value is WeekendPlan.STAYING
     assert not app.text_area
+
+
+def test_form_highlights_only_empty_required_fields():
+    app = AppTest.from_file(str(ROOT / "app.py")).run()
+    assert any(box.proto.id.endswith("-ait-form-preview") and box.proto.flex_container.border
+               for box in app.get("flex_container"))
+    assert all(button.label != "Reset suggestions" for button in app.button)
+
+    app.radio(key="answer:weekend_plan").set_value(WeekendPlan.TRAVELING).run()
+    highlight, = app.get("html")
+    assert ".st-key-answer-field-name" in highlight.proto.body
+    assert ".st-key-answer-field-transportation_numbers" in highlight.proto.body
+    assert ".st-key-answer-field-companions" not in highlight.proto.body
+    assert all("Required answers to complete" not in item.value for item in app.info)
+
+    app.text_input(key="answer:name").set_value("Alex").run()
+    highlight, = app.get("html")
+    assert ".st-key-answer-field-name" not in highlight.proto.body
+    app.radio(key="answer:weekend_plan").set_value(WeekendPlan.STAYING).run()
+    assert not app.get("html")
+    assert app.get("download_button")
 
 
 def test_one_timed_spinner_wraps_each_email(monkeypatch):
@@ -160,8 +185,9 @@ def test_one_timed_spinner_wraps_each_email(monkeypatch):
     monkeypatch.setattr(GeminiClient, "__init__", lambda self: None)
     monkeypatch.setattr(GeminiClient, "extract", extract)
     app = AppTest.from_file(str(ROOT / "app.py")).run()
+    app.date_input[0].set_value(date(2026, 11, 20)).run()
     app.multiselect[0].set_value(["email_01.txt", "email_02.txt"]).run()
-    app.button[0].click().run()
+    next(button for button in app.button if button.label == "Extract bookings").click().run()
 
     assert not app.exception
     assert not app.get("progress")

@@ -1,12 +1,14 @@
 from base64 import urlsafe_b64encode
+from datetime import date, datetime
 from pathlib import Path
 from unittest.mock import Mock
+from zoneinfo import ZoneInfo
 
 from streamlit.testing.v1 import AppTest
 
 from travel_form import gmail
-from travel_form.extraction import GeminiClient
-from travel_form.schemas import BookingRelevance, EmailFacts
+from travel_form.extraction import GeminiClient, GeminiRateLimitError
+from travel_form.schemas import BookingRelevance, EmailFacts, EmailMetadata, WeekendPlan
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -79,10 +81,11 @@ def test_gmail_search_preview_and_extract_fill_the_draft(monkeypatch):
           }]
         }'''),
     ])
-    monkeypatch.setattr(GeminiClient, "__init__", lambda self: None)
+    monkeypatch.setattr(GeminiClient, "__init__", lambda self, **kwargs: None)
     monkeypatch.setattr(GeminiClient, "extract", lambda self, *args: model(*args))
     app = AppTest.from_file(str(ROOT / "app.py")).run()
     messages.list.assert_not_called()
+    app.date_input[0].set_value(date(2026, 12, 19)).run()
 
     def click(label):
         next(button for button in app.button if button.label == label).click().run()
@@ -102,7 +105,86 @@ def test_gmail_search_preview_and_extract_fill_the_draft(monkeypatch):
     assert messages.get.call_count == 3
     assert "Budapest 08:15" in model.call_args.args[1]
     assert any("Gmail message ID · second" == item.value for item in app.text)
-    app.checkbox[0].check().run()
+    assert app.checkbox[0].value
     assert not app.exception
     assert app.text_input(key="answer:departure_from_budapest").value == "12/19/2026 08:15 AM"
     assert app.text_area(key="answer:transportation_numbers").value == "Budapest - Vienna · RJ 12"
+
+
+def test_find_weekend_travel_filters_dates_and_fills_both_weekend_plans(monkeypatch):
+    client = Mock(spec=gmail.GmailClient)
+    client.search_emails.side_effect = [
+        ([EmailMetadata(email_id="weekend"), EmailMetadata(email_id="weekday")], None),
+        ([], None),
+    ]
+    client.read_email.side_effect = lambda key: f"Gmail Message ID: {key}\nSubject: Trip {key}\n\nBooking confirmation"
+    monkeypatch.setattr(gmail, "open_gmail", lambda **kwargs: client)
+
+    def extract(self, prompt, content, schema):
+        if schema is BookingRelevance:
+            return BookingRelevance(has_specific_booking=True)
+        day = "20" if "Trip weekend" in content else "26"
+        return EmailFacts.model_validate_json(f'''{{
+          "booking_type": "transportation", "status": "confirmed", "transportation": [{{
+            "departure_city": "Budapest", "arrival_city": "Vienna", "departure_date": "2026-11-{day}",
+            "departure_time": "08:15", "mode": "train", "service_number": "RJ {day}"
+          }}]
+        }}''')
+
+    monkeypatch.setattr(GeminiClient, "__init__", lambda self, **kwargs: None)
+    monkeypatch.setattr(GeminiClient, "extract", extract)
+    app = AppTest.from_file(str(ROOT / "app.py")).run()
+
+    def find_button():
+        return next(button for button in app.button if button.label == "Find weekend travel")
+
+    assert find_button().disabled
+    app.date_input[0].set_value(date(2026, 11, 20)).run()
+    find_button().click().run()
+    assert not app.exception
+    tz = ZoneInfo("Europe/Budapest")
+    start = int(datetime(2026, 11, 6, tzinfo=tz).timestamp()) - 1
+    end = int(datetime(2026, 11, 21, tzinfo=tz).timestamp())
+    assert client.search_emails.call_args.args[0].startswith(f"after:{start} before:{end} ")
+    assert app.radio(key="answer:weekend_plan").value is WeekendPlan.TRAVELING
+    assert len(app.checkbox) == 1
+    assert app.text_area(key="answer:transportation_numbers").value == "Budapest - Vienna · RJ 20"
+
+    app.date_input[0].set_value(date(2026, 11, 27)).run()
+    assert app.radio(key="answer:weekend_plan").value is None
+    find_button().click().run()
+    assert not app.exception
+    assert app.radio(key="answer:weekend_plan").value is WeekendPlan.STAYING
+    assert not app.checkbox
+
+
+def test_weekend_scan_pauses_for_gemini_quota_and_resumes_in_batches(monkeypatch):
+    client = Mock(spec=gmail.GmailClient)
+    client.search_emails.return_value = ([EmailMetadata(email_id=str(i)) for i in range(6)], None)
+    client.read_email.side_effect = lambda key: f"Gmail Message ID: {key}\n\nCandidate {key}"
+    monkeypatch.setattr(gmail, "open_gmail", lambda **kwargs: client)
+    unrelated = BookingRelevance(has_specific_booking=False)
+    model = Mock(side_effect=[unrelated, GeminiRateLimitError("Gemini quota reached"), *([unrelated] * 5)])
+    monkeypatch.setattr(GeminiClient, "__init__", lambda self, **kwargs: None)
+    monkeypatch.setattr(GeminiClient, "extract", lambda self, *args: model(*args))
+    app = AppTest.from_file(str(ROOT / "app.py")).run()
+    app.date_input[0].set_value(date(2026, 11, 20)).run()
+
+    def click(label):
+        next(button for button in app.button if button.label == label).click().run()
+        assert not app.exception
+
+    click("Find weekend travel")
+    assert client.search_emails.call_args.kwargs == {"headers": False}
+    assert client.read_email.call_count == 5
+    assert model.call_count == 2
+    assert app.radio(key="answer:weekend_plan").value is None
+    assert any("Gemini quota reached" in item.value for item in app.error)
+    assert any("Resume with candidates 1–5 of 6" in item.value for item in app.markdown)
+
+    click("Continue weekend scan")
+    assert client.read_email.call_count == 6
+    assert model.call_count == 7
+    assert app.radio(key="answer:weekend_plan").value is WeekendPlan.STAYING
+    assert any("Scan complete · 6 candidates checked" in item.value for item in app.markdown)
+    assert all(button.label != "Continue weekend scan" for button in app.button)

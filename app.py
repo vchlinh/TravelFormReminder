@@ -1,16 +1,19 @@
 """Local Streamlit interface for reviewing saved emails and drafting the AIT form."""
 
+from collections import Counter
+from datetime import date, datetime, time, timedelta
 from hashlib import sha256
 import json
 from pathlib import Path
 import re
 from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
 import streamlit as st
 
-from travel_form.extraction import GeminiClient, extract_email_text
+from travel_form.extraction import GeminiClient, GeminiRateLimitError, extract_email_text
 from travel_form.form_preparation import (
-    DATE_FIELDS, MODE_LABELS, QUESTIONS, SUGGESTED_FIELDS, Booking,
+    DATE_FIELDS, MODE_LABELS, QUESTIONS, Booking,
     booking_issues, booking_records, format_answers, format_datetime, parse_datetime, prepare_form,
 )
 from travel_form.gmail import GmailError, open_gmail
@@ -21,6 +24,10 @@ from travel_form.schemas import (
 
 
 SAMPLE_DIR = Path(__file__).resolve().parent / "data/sample_emails"
+GMAIL_START = date(2026, 9, 1)
+GMAIL_BATCH_SIZE = 5
+BUDAPEST = ZoneInfo("Europe/Budapest")
+BOOKING_QUERY = '{"booking confirmation" "reservation confirmation" itinerary "e-ticket" ticket cancellation "schedule change"}'
 LEG_FIELDS = {
     "departure_city": "Departure city", "departure_location": "Departure station or airport",
     "departure_date": "Departure date", "departure_time": "Departure time",
@@ -46,18 +53,18 @@ def clear_session():
     st.session_state.input_version = version
 
 
-def extract_files(samples, uploads, gmail_inputs=(), failures=None):
+def extract_files(samples, uploads, gmail_inputs=(), failures=None, *, client=None):
     """Retain successful files and retry only incomplete ones on the next click."""
     inputs = [(name, SAMPLE_DIR / name) for name in samples]
     inputs.extend((upload.name, upload) for upload in uploads)
     inputs.extend(gmail_inputs)
     failures = list(failures or [])
-    if inputs:
+    if inputs and client is None:
         try:
             client = GeminiClient()
         except ValueError as error:
             st.session_state.failures = [*failures, str(error)]
-            return
+            return False
     total = len(inputs) + len(failures)
     for index, (name, source) in enumerate(inputs, start=1):
         try:
@@ -73,13 +80,22 @@ def extract_files(samples, uploads, gmail_inputs=(), failures=None):
                 st.session_state.emails[key] = (name, text, result.model_dump_json())
         except UnicodeDecodeError:
             failures.append(f"{name} · Save this file as UTF-8 text and try again.")
+        except GeminiRateLimitError as error:
+            st.session_state.failures = [*failures, str(error)]
+            return None
         except (OSError, ValueError) as error:
             failures.append(f"{name} · {error}")
     if failures:
-        st.error(f"Extraction finished · {len(failures)} of {total} failed")
+        st.error(f"Batch finished · {len(failures)} of {total} failed")
     else:
-        st.success("Extraction finished")
+        st.success("Batch finished")
     st.session_state.failures = failures
+    return not failures
+
+
+def show_failures(failures):
+    for reason, count in Counter(failure.rsplit(" · ", 1)[-1] for failure in failures).items():
+        st.error(literal_markdown(f"{count} × {reason}" if count > 1 else reason))
 
 
 def read_gmail_selection(selected, results):
@@ -105,16 +121,25 @@ def read_gmail_selection(selected, results):
     return inputs, failures
 
 
-def show_gmail(version):
+def gmail_start_date(selected_date: date) -> date:
+    return selected_date - timedelta(weeks=2)
+
+
+def gmail_query(keywords: str, selected_date: date) -> str:
+    # Gmail interprets textual date boundaries in Pacific time. Use Budapest midnights.
+    start = datetime.combine(gmail_start_date(selected_date), time.min, BUDAPEST)
+    end = datetime.combine(selected_date + timedelta(days=1), time.min, BUDAPEST)
+    return f"after:{int(start.timestamp()) - 1} before:{int(end.timestamp())} {keywords.strip() or BOOKING_QUERY}"
+
+
+def show_gmail(version, selected_date):
     state = st.session_state
     selection_key = f"gmail_selection:{version}"
 
     def load_page(query, page_token=None):
         try:
-            if not query.strip():
-                raise GmailError("Enter a Gmail search query.")
             with st.spinner("Searching Gmail…"):
-                rows, next_page = open_gmail().search_emails(query.strip(), page_token)
+                rows, next_page = open_gmail().search_emails(query, page_token)
         except GmailError as error:
             st.error(str(error))
             return
@@ -135,14 +160,74 @@ def show_gmail(version):
         else:
             for key in ("gmail_results", "gmail_next_page", "gmail_bodies", "gmail_previews", selection_key):
                 state.pop(key, None)
+            state.pop("checked_gmail_date", None)
+            state.pop("gmail_weekend_scan", None)
             st.success("Gmail connected with read-only access.")
 
     with st.form(f"gmail_search:{version}"):
-        query = st.text_input(
-            "Gmail search", value='newer_than:1y {"booking confirmation" "reservation confirmation" itinerary "e-ticket"}',
-        )
-        if st.form_submit_button("Search Gmail"):
-            load_page(query)
+        keywords = st.text_input("Gmail search", value=BOOKING_QUERY)
+        find = st.form_submit_button("Find weekend travel", type="primary", disabled=selected_date is None)
+        search = st.form_submit_button("Search Gmail", disabled=selected_date is None)
+    if find and selected_date:
+        state.pop("checked_gmail_date", None)
+        state.pop("gmail_weekend_scan", None)
+        try:
+            with st.spinner("Finding booking emails…"):
+                gmail = open_gmail()
+                query = gmail_query(keywords, selected_date)
+                rows, token = gmail.search_emails(query, headers=False)
+                results = {email.email_id: email for email in rows}
+                while token:
+                    rows, token = gmail.search_emails(query, token, headers=False)
+                    results.update({email.email_id: email for email in rows})
+        except GmailError as error:
+            st.error(str(error))
+        else:
+            state.gmail_weekend_scan = {"results": results, "offset": 0, "failed": False}
+            state.failures = []
+    scan = state.get("gmail_weekend_scan")
+    if scan is not None:
+        results = scan["results"]
+        progress = st.empty()
+        resume = state.pop("resume_gmail_scan", False)
+        if scan["offset"] < len(results) and (find or resume):
+            try:
+                client = GeminiClient(request_interval=6)
+            except ValueError as error:
+                state.failures = [str(error)]
+            else:
+                ids = list(results)
+                previous_failures = scan.setdefault("failures", [])
+                status = st.empty()
+                while (start := scan["offset"]) < len(ids):
+                    batch = ids[start:start + GMAIL_BATCH_SIZE]
+                    progress.markdown(f"**Checking emails {start + 1}–{start + len(batch)} out of {len(ids)} candidates.**")
+                    with status.container():
+                        inputs, failures = read_gmail_selection(batch, results)
+                        outcome = extract_files([], [], inputs, failures, client=client)
+                    if outcome is None:
+                        state.failures = previous_failures + state.failures
+                        break
+                    previous_failures.extend(state.failures)
+                    scan["offset"] += len(batch)
+                    scan["failed"] |= not outcome
+                else:
+                    state.failures = previous_failures.copy()
+                status.empty()
+        if scan["offset"] == len(results):
+            if not scan["failed"]:
+                state.checked_gmail_date = selected_date
+                progress.markdown(f"**Scan complete · {len(results)} candidates checked**")
+            else:
+                progress.markdown(f"**Scan finished with errors · {len(results)} candidates attempted**")
+                st.warning("Some candidates could not be checked. Run Find weekend travel again to retry them.")
+        else:
+            start = scan["offset"]
+            end = min(start + GMAIL_BATCH_SIZE, len(results))
+            progress.markdown(f"**Scan paused**\n\nResume with candidates {start + 1}–{end} of {len(results)}.")
+            st.button("Continue weekend scan", on_click=state.update, args=({"resume_gmail_scan": True},))
+    if search and selected_date:
+        load_page(gmail_query(keywords, selected_date))
     if state.get("gmail_next_page") and st.button("Load more Gmail results"):
         load_page(state.gmail_query_used, state.gmail_next_page)
 
@@ -161,8 +246,7 @@ def show_gmail(version):
     if st.button("Preview selected Gmail emails", disabled=not selected):
         _, failures = read_gmail_selection(selected, results)
         state.gmail_previews = selected
-        for failure in dict.fromkeys(failures):
-            st.error(literal_markdown(failure))
+        show_failures(failures)
     for message_id in state.get("gmail_previews", []):
         if message_id in selected and message_id in state.gmail_bodies:
             with st.expander(literal_markdown(search_label(message_id)), expanded=True):
@@ -190,7 +274,7 @@ def show_source(metadata: EmailMetadata):
         st.link_button("Open in Gmail", f"https://mail.google.com/mail/u/0/#all/{message_id}")
 
 
-def show_booking(booking: Booking, issues: list[str]):
+def show_booking(booking: Booking, issues: list[str], weekend_start: date | None = None):
     details = booking.details
     if isinstance(details, AccommodationBooking):
         title = details.name or details.city or "Accommodation"
@@ -219,11 +303,19 @@ def show_booking(booking: Booking, issues: list[str]):
         show_source(booking.extraction.metadata)
         for issue in issues:
             st.warning(literal_markdown(issue))
-        if booking.selectable:
-            st.checkbox("Include in this trip", key=f"select:{booking.key}")
+        if booking.selectable and weekend_start is not None:
+            st.checkbox("Include in this trip", value=not issues,
+                        key=f"select:{weekend_start}:{booking.key}")
 
 
-def show_emails():
+def booking_dates(booking: Booking):
+    details = booking.details
+    if isinstance(details, AccommodationBooking):
+        return details.check_in_date, details.check_out_date
+    return details.departure_date, details.arrival_date
+
+
+def show_emails(selected_date=None, weekend_start=None):
     extractions = {}
     stale_schema = "evidence" in EmailExtraction.model_fields
     for key, (name, original, saved) in st.session_state.emails.items():
@@ -245,12 +337,35 @@ def show_emails():
     grouped = {key: booking_records(key, result) for key, result in extractions.items()}
     bookings = [booking for group in grouped.values() for booking in group]
     issues = booking_issues(bookings, extractions)
+    undated = False
+    if weekend_start is not None:
+        weekend_end = weekend_start + timedelta(days=2)
+        for key, group in grouped.items():
+            grouped[key] = []
+            source = extractions[key].metadata
+            if source.gmail_message_id and source.received:
+                received = source.received.astimezone(BUDAPEST).date()
+                if not gmail_start_date(selected_date) <= received <= selected_date:
+                    continue
+            for booking in group:
+                start, end = booking_dates(booking)
+                if not (start or end):
+                    undated |= booking.selectable
+                elif (start or end) <= weekend_end and (end or start) >= weekend_start:
+                    grouped[key].append(booking)
+        bookings = [booking for group in grouped.values() for booking in group]
     st.header("Review bookings")
+    if undated:
+        st.warning("Some bookings have no travel dates. Check the original emails before confirming your plans.")
     if not extractions:
-        st.info("Extract an email to review its bookings here.")
+        st.info("Extract emails to review the bookings here.")
+    elif not bookings and weekend_start:
+        st.info("No dated bookings found for this weekend.")
     else:
         st.write("Check the details against the source email, then select the legs and stays to fill your travel draft.")
     for key, (name, original, _) in st.session_state.emails.items():
+        if weekend_start and not grouped[key]:
+            continue
         result = extractions[key]
         st.subheader(literal_markdown(name))
         kind = result.facts.booking_type.value.replace("_", " ").capitalize()
@@ -263,7 +378,7 @@ def show_emails():
         ):
             st.warning("The current itinerary is missing. Check the original notice.")
         for booking in grouped[key]:
-            show_booking(booking, issues.get(booking.key, []))
+            show_booking(booking, issues.get(booking.key, []), weekend_start)
         with st.expander("Original email"):
             if not grouped[key]:
                 show_source(result.metadata)
@@ -272,18 +387,23 @@ def show_emails():
 
     selected = [
         booking for booking in bookings
-        if booking.selectable and st.session_state.get(f"select:{booking.key}", False)
+        if booking.selectable and st.session_state.get(f"select:{weekend_start}:{booking.key}", False)
     ]
-    return prepare_form(selected, issues)
+    draft, notes = prepare_form(selected, issues)
+    if selected_date and st.session_state.get("checked_gmail_date") == selected_date:
+        if any(booking.selectable for booking in bookings):
+            draft.weekend_plan = WeekendPlan.TRAVELING
+        elif not undated and all(
+            booking.details.status == BookingStatus.CANCELLED
+            or booking.extraction.facts.status == BookingStatus.CANCELLED
+            for booking in bookings
+        ):
+            draft.weekend_plan = WeekendPlan.STAYING
+    return draft, notes
 
 
 def keep_edit(field: str):
     st.session_state.edits[field] = st.session_state[f"answer:{field}"]
-
-
-def reset_suggestions():
-    for field in SUGGESTED_FIELDS:
-        st.session_state.edits.pop(field, None)
 
 
 def answer_widget(field: str, widget, fallback, **kwargs):
@@ -294,10 +414,11 @@ def answer_widget(field: str, widget, fallback, **kwargs):
     elif field == "transportation_methods":
         value = [TransportMode(mode) for mode in value]
     st.session_state[key] = value
-    return widget(
-        QUESTIONS.get(field, "Specify other transportation"), key=key,
-        on_change=keep_edit, args=(field,), **kwargs,
-    )
+    with st.container(key=f"answer-field-{field}"):
+        return widget(
+            QUESTIONS.get(field, "Specify other transportation"), key=key,
+            on_change=keep_edit, args=(field,), **kwargs,
+        )
 
 
 def optional_text(value: str) -> str | None:
@@ -305,10 +426,9 @@ def optional_text(value: str) -> str | None:
 
 
 def show_form(suggestions: AITTravelForm, notes: list[str]):
-    st.header("Edit travel form")
+    st.header("AIT form preview")
     for note in notes:
         st.warning(literal_markdown(note))
-    st.button("Reset suggestions", on_click=reset_suggestions)
     name = answer_widget("name", st.text_input, "")
     weekend_plan = answer_widget(
         "weekend_plan", st.radio, suggestions.weekend_plan, options=list(WeekendPlan),
@@ -357,41 +477,63 @@ def show_form(suggestions: AITTravelForm, notes: list[str]):
     form = AITTravelForm(**fields)
     missing = [field for field in form.missing_required_fields() if field not in invalid_dates]
     if missing:
-        labels = [QUESTIONS.get(field, "Specify other transportation") for field in missing]
-        st.info("Required answers to complete · " + " · ".join(labels))
-    if not missing and not invalid_dates:
-        answers = format_answers(form)
+        fields = ", ".join(f".st-key-answer-field-{field.rsplit('.', 1)[-1]}" for field in missing)
+        st.html(f"""<style>
+            :is({fields}) :is([data-baseweb="input"], [data-baseweb="textarea"],
+                                [data-baseweb="select"], [role="radiogroup"]) {{
+                outline: 2px solid #b63832;
+                outline-offset: -1px;
+            }}
+        </style>""")
+    answers = format_answers(form)
+    if answers.strip():
         st.code(answers, language=None, wrap_lines=True)
+    if not missing and not invalid_dates:
         st.download_button(
             "Download answers", answers, "ait-travel-answers.txt", "text/plain", on_click="ignore",
         )
 
 
 def main():
-    st.set_page_config(page_title="AIT Travel Form Assistant", layout="centered")
+    st.set_page_config(page_title="AIT Travel Form Assistant", layout="wide")
     st.session_state.setdefault("emails", {})
     st.session_state.setdefault("failures", [])
     st.session_state.setdefault("edits", {})
     version = st.session_state.get("input_version", 0)
 
     st.title("AIT Travel Form Assistant")
-    st.header("Add emails")
-    st.caption("Extraction sends the selected emails’ subjects and bodies to Google Gemini.")
-    with st.container(border=True):
-        samples = st.multiselect("Choose sample emails", sorted(path.name for path in SAMPLE_DIR.glob("*.txt")),
-                                 key=f"samples:{version}")
-        uploads = st.file_uploader("Upload saved emails", type=["txt"], accept_multiple_files=True,
-                                   key=f"uploads:{version}")
-        if st.button("Extract bookings", type="primary", disabled=not (samples or uploads)):
-            extract_files(samples, uploads)
-        st.button("Clear session", on_click=clear_session)
-    with st.expander("Add from Gmail"):
-        show_gmail(version)
-    for failure in st.session_state.failures:
-        st.error(literal_markdown(failure))
+    controls, preview = st.columns([1, 2])
+    with controls:
+        st.header("Add emails")
+        selected_date = st.date_input("Choose a date (required)", value=None, min_value=GMAIL_START,
+                                      key=f"weekend_date:{version}")
+        weekend_start = None
+        if selected_date:
+            weekend_start = selected_date + timedelta(days=4 - selected_date.weekday())
+            weekend_end = weekend_start + timedelta(days=2)
+            st.caption(f"Travel weekend · {weekend_start:%d %b} – {weekend_end:%d %b %Y}")
+        if st.session_state.get("active_date") != selected_date:
+            if st.session_state.get("active_date") is not None:
+                st.session_state.edits = {key: value for key, value in st.session_state.edits.items() if key == "name"}
+            for key in ("gmail_results", "gmail_next_page", "gmail_previews", "checked_gmail_date", "gmail_weekend_scan", f"gmail_selection:{version}"):
+                st.session_state.pop(key, None)
+            st.session_state.active_date = selected_date
 
-    suggestions, notes = show_emails()
-    show_form(suggestions, notes)
+        st.caption("Extraction sends the candidate emails’ subjects and bodies to Google Gemini.")
+        with st.expander("Add from Gmail", expanded=True):
+            show_gmail(version, selected_date)
+        with st.expander("Sample emails and uploads"):
+            samples = st.multiselect("Choose sample emails", sorted(path.name for path in SAMPLE_DIR.glob("*.txt")),
+                                     key=f"samples:{version}")
+            uploads = st.file_uploader("Upload saved emails", type=["txt"], accept_multiple_files=True,
+                                       key=f"uploads:{version}")
+            if st.button("Extract bookings", disabled=not (selected_date and (samples or uploads))):
+                extract_files(samples, uploads)
+        st.button("Clear session", on_click=clear_session)
+        show_failures(st.session_state.failures)
+        suggestions, notes = show_emails(selected_date, weekend_start)
+    with preview, st.container(border=True, key="ait-form-preview"):
+        show_form(suggestions, notes)
 
 
 if __name__ == "__main__":

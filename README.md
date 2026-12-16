@@ -29,17 +29,17 @@ python -m streamlit run app.py
 Open `http://127.0.0.1:8501`. Clicking Extract sends the selected emails’
 subjects and bodies to Google Gemini.
 
-1. Select sample emails or upload saved UTF-8 `.txt` emails. Click **Extract bookings**.
+1. Choose a date on the left. The app uses Friday through Sunday of that week.
+   You can select samples or upload saved UTF-8 `.txt` emails, then click **Extract bookings**.
    A spinner shows which email is processing and how long it has been running.
    If a file fails, correct it and click again. Successful results stay in the session.
-2. Read the booking cards and their source email details. Expand **Original
-   email** or follow **Open in Gmail** when available. Select the legs and stays
-   that belong to one trip.
-3. Selecting bookings opens the travel draft and fills the available answers.
-   Review the suggestions, confirm your weekend plans, and fill in missing answers.
-   **Reset suggestions** clears your edits to fields that can be prefilled. Your
-   name, weekend choice, companions, additional information, and any description
-   of other transportation stay as entered.
+2. Review the matching booking cards on the left. Expand **Original email** or
+   follow **Open in Gmail** when available. Matching bookings are selected by
+   default and you can deselect any you do not want in the draft.
+3. Check the prefilled form preview on the right and confirm your weekend plans.
+   Empty required fields are outlined in red. A selected booking from a common
+   personal email provider can suggest the sender's display name as a travel
+   companion. You can edit or remove that suggestion.
 4. Once the visible required answers are complete, copy the text from the preview
    or choose **Download answers**. **Clear session** clears the current session's
    selections, uploads, results, and edits.
@@ -58,11 +58,20 @@ can lose them, so download the answers before leaving if you want to keep them.
    reinstall `requirements.txt` if you upgraded from Stage 2. Run Streamlit on
    the same computer as your browser. Open **Add from Gmail**, click **Connect
    Gmail**, and approve read-only access in the browser.
-3. Edit the default query if needed, then click **Search Gmail**. Results show
-   headers only. Select the emails you want, then choose **Preview selected Gmail
-   emails** or **Extract selected Gmail emails**. Open a booking and select it to
-   verify that it fills the draft. Check **Open in Gmail** with the correct account
-   signed in to your browser.
+3. Choose a date, edit the booking keywords if needed, then click **Find weekend
+   travel**. The app reads matching Gmail candidates received from two weeks
+   before the chosen date through that date, using Budapest time. For
+   November 20, the search starts on November 6. Gemini extracts their
+   travel dates. The booking list and form use only trips that overlap Friday
+   through Sunday of that week. A successful scan with no matching travel
+   suggests **I am staying in Budapest**. Failed scans and undated bookings need review.
+   Batches of up to five candidates advance automatically, with Gemini requests
+   spaced six seconds apart. If Gemini reports a quota limit, wait for it to
+   reset, then use **Continue weekend scan**. Successes are reused within the session.
+4. To browse candidates before extraction, use **Search Gmail**, then preview or
+   extract selected emails. Search results show headers and may include other
+   weekends because travel dates are checked after extraction. Check **Open in
+   Gmail** with the correct account signed in to your browser.
 
 `credentials.json` and `token.json` are ignored by Git. The app creates and
 refreshes `token.json` locally with owner-only permissions on Unix. **Clear session**

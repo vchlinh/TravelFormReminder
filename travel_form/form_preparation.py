@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, time
+from email.utils import parseaddr
 
 from travel_form.schemas import (
     AITTravelForm, AccommodationBooking, BookingStatus, BookingType, EmailExtraction,
@@ -28,11 +29,10 @@ MODE_LABELS = {
 }
 DATE_TIME_FORMAT = "%m/%d/%Y %I:%M %p"
 DATE_FIELDS = ("departure_from_budapest", "return_to_budapest")
-SUGGESTED_FIELDS = (
-    "cities_and_dates", "accommodations", *DATE_FIELDS,
-    "transportation_methods", "transportation_numbers",
-)
-
+PERSONAL_EMAIL_DOMAINS = {
+    "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com",
+    "icloud.com", "me.com", "mac.com", "yahoo.com", "yahoo.co.uk", "aol.com", "proton.me", "protonmail.com", "pm.me",
+}
 BookingDetails = TransportationSegment | AccommodationBooking
 
 
@@ -42,6 +42,17 @@ def normalize(value: str | None) -> str:
 
 def unique_lines(lines: list[str]) -> str | None:
     return "\n".join(dict.fromkeys(lines)) or None
+
+
+def personal_sender_name(sender: str | None) -> str | None:
+    name, address = parseaddr(sender or "")
+    name = " ".join(name.split())
+    mailbox, _, domain = address.lower().rpartition("@")
+    if domain not in PERSONAL_EMAIL_DOMAINS or not mailbox or not name or "@" in name:
+        return None
+    if re.sub(r"[._-]", "", mailbox).startswith(("noreply", "donotreply", "notifications")):
+        return None
+    return name
 
 
 @dataclass(frozen=True)
@@ -284,6 +295,8 @@ def prepare_form(
         return_to_budapest=arrival,
         transportation_methods=[TransportationChoice(mode=mode) for mode in modes],
         transportation_numbers=unique_lines(services),
+        companions=unique_lines([name for booking in legs + stays
+                                 if (name := personal_sender_name(booking.extraction.metadata.sender))]),
     )
     return draft, list(dict.fromkeys(notes))
 

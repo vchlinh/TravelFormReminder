@@ -5,6 +5,7 @@ from email.utils import parsedate_to_datetime
 import json
 import os
 from pathlib import Path
+from time import monotonic, sleep
 
 from dotenv import load_dotenv
 from openai import APIError, OpenAI
@@ -78,21 +79,32 @@ def read_email(path: Path) -> tuple[EmailMetadata, str]:
     return parse_email(path.read_text(encoding="utf-8-sig"))
 
 
+class GeminiRateLimitError(ValueError):
+    pass
+
+
 class GeminiClient:
-    def __init__(self):
+    def __init__(self, *, request_interval=0):
         load_dotenv(Path(__file__).resolve().parents[1] / ".env")
         key = os.getenv("GEMINI_API_KEY")
         if not key:
             raise ValueError("Set GEMINI_API_KEY in .env to use Gemini.")
         self.model = os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite"
+        self.request_interval = request_interval
+        self.next_request = 0.0
         self.client = OpenAI(
             api_key=key, base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
-            timeout=60, max_retries=0,
+            timeout=60, max_retries=1,
         )
 
     def extract(self, system_prompt, email_content, schema):
         output_schema = schema.model_json_schema()
         prompt = system_prompt + "\n\nOutput JSON schema:\n" + json.dumps(output_schema)
+        if self.request_interval:
+            delay = self.next_request - monotonic()
+            if delay > 0:
+                sleep(delay)
+            self.next_request = monotonic() + self.request_interval
         try:
             response = self.client.chat.completions.create(
                 model=self.model, temperature=0,
@@ -107,6 +119,8 @@ class GeminiClient:
             )
         except APIError as error:
             reason = getattr(error, "status_code", type(error).__name__)
+            if reason == 429:
+                raise GeminiRateLimitError("Gemini quota reached (HTTP 429). Try again after the quota resets.") from None
             raise ValueError(f"Gemini request failed ({reason}).") from None
         choice = response.choices[0] if response.choices else None
         if not choice or choice.finish_reason != "stop" or not choice.message.content:

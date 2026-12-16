@@ -40,7 +40,9 @@ def open_gmail(*, authorize: bool = False):
     try:
         if authorize:
             flow = InstalledAppFlow.from_client_secrets_file(CREDENTIALS_FILE, SCOPES)
-            credentials = flow.run_local_server(host="127.0.0.1", port=0, timeout_seconds=120, prompt="consent")
+            credentials = flow.run_local_server(
+                host="127.0.0.1", port=0, timeout_seconds=120, prompt="consent", authorization_prompt_message=None,
+            )
         else:
             credentials = Credentials.from_authorized_user_file(TOKEN_FILE)
 
@@ -61,11 +63,14 @@ def open_gmail(*, authorize: bool = False):
 
 def execute(request):
     try:
-        return request.execute()
+        return request.execute(num_retries=2)
     except HttpError as error:
         if error.resp.status == 401:
             raise GmailError("Gmail authorization expired. Reconnect Gmail and try again.") from None
-        raise GmailError(f"Gmail request failed (HTTP {error.resp.status}).") from None
+        details = error.error_details
+        reason = details[0].get("reason", "") if isinstance(details, list) and details and isinstance(details[0], dict) else ""
+        suffix = f" ({reason})" if reason.isidentifier() else ""
+        raise GmailError(f"Gmail request failed (HTTP {error.resp.status}){suffix}.") from None
     except (GoogleAuthError, HttpLib2Error, OSError):
         raise GmailError("Could not reach Gmail or refresh access. Try again or reconnect.") from None
 
@@ -125,9 +130,11 @@ class GmailClient:
     def __init__(self, service):
         self.messages = service.users().messages()
 
-    def search_emails(self, query: str, page_token: str | None = None):
-        """Return one page of headers and the next page token, without fetching bodies."""
+    def search_emails(self, query: str, page_token: str | None = None, *, headers=True):
+        """Return a page of candidate IDs, with optional headers for manual browsing."""
         page = execute(self.messages.list(userId="me", q=query, maxResults=10, pageToken=page_token))
+        if not headers:
+            return [EmailMetadata(email_id=item["id"]) for item in page.get("messages", [])], page.get("nextPageToken")
         emails = [message_metadata(execute(self.messages.get(
             userId="me", id=item["id"], format="metadata", metadataHeaders=["Subject", "From"],
         ))) for item in page.get("messages", [])]

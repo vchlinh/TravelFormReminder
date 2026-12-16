@@ -92,14 +92,30 @@ schemas. Gemini got **103/105 (98.1%)** of the existing checks correct. Local
 remain open. See [Connect Gmail](README.md#connect-gmail) for Google Cloud setup.
 
 - Connect with a Google Desktop OAuth client using the `gmail.readonly` scope.
-  The local token is reused and refreshed. Search loads headers one page at a
-  time. Preview and extraction fetch only the selected message bodies.
+  The local token is reused and refreshed. The optional manual search loads
+  headers one page at a time and fetches bodies on preview or extraction.
+- The left column requires a date and shows email controls and matching bookings.
+  **Find weekend travel** searches Gmail from two weeks before the chosen
+  date through that date in Budapest time, then extracts candidates and keeps bookings that overlap
+  Friday through Sunday. The form preview on the right prefills from matches or
+  suggests staying in Budapest after a successful scan with no matching travel.
+  The preview has a border and highlights each empty required field in place.
+  Selected bookings from common personal email providers suggest the sender's
+  display name as an editable travel companion.
 - Streamlit uses Gemini to extract Gmail, sample, and uploaded emails into the
   same booking cards and editable draft. Extract sends the selected subjects
   and bodies to Google using `GEMINI_API_KEY`. Search and preview do not call
   Gemini. Multipart plain-text and HTML messages are
   supported. Separate attachments and messages without a readable body are
   skipped. Gmail web links use the first signed-in browser account.
-- The default suite passed **38 tests** with **3 opt-in Ollama tests skipped**.
+- A browser run on November 20 encountered 26 Gmail HTTP 403 responses, 66 Gemini
+  HTTP 429 responses, and 2 Gemini HTTP 503 responses among 103 candidates. The
+  scan now lists candidate IDs without fetching every header, processes up to
+  five candidates per batch, advances automatically with Gemini requests spaced
+  six seconds apart, and pauses on a Gemini quota error. Repeated errors
+  are grouped and Gmail reason codes are shown when available. The scan status
+  stays visible above the activity spinner, including after a pause or completion.
+- The default suite passed **42 tests** with **3 opt-in Ollama tests skipped**.
   Mocked checks cover read-only authorization and refresh, MIME body selection,
-  and the search-to-Gemini-to-draft flow, including pagination and preview reuse.
+  and the search-to-Gemini-to-draft flow, including pagination, preview reuse,
+  weekend filtering, and both automatic weekend-plan answers.
