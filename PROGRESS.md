@@ -25,7 +25,8 @@
 
 ## Stage 2 — Review bookings and edit the travel form
 
-**Status:** Implemented. Manual browser review is pending.
+**Status:** Implemented and tested with Streamlit's headless test runner. Manual
+testing has started. Full browser verification remains open.
 
 - Run `python -m streamlit run app.py` with local Ollama running.
 - Select sample emails or upload text files. Review each booking and its source,
@@ -36,9 +37,9 @@
   download the completed form. Partial bookings retain their known details.
   Cancelled or conflicting bookings stay out of suggestions. Review the details
   against the source email.
-- Passed 32 default tests. The headless Streamlit checks cover draft prefilling, source details,
-  Gmail links, the original email expander, older sessions, and the timed spinner
-  shown while each email is processing.
+- After the Gemini merge, 35 tests passed and 3 opt-in Ollama tests were skipped.
+  The headless Streamlit checks cover draft prefilling, source details, Gmail
+  links, the original email expander, older sessions, and the timed spinner.
 - Stage 1 extraction gaps still apply. The session keeps edits in memory and can
   lose them when the browser reloads or closes.
 
@@ -67,6 +68,9 @@ as misses. This was one run per prompt on the development samples.
   December 13 checkout date.
 
 ### Gemini experiment
+
+Gemini is available on `stage-2-streamlit` through `python main.py --provider
+gemini --all`. Streamlit and the default CLI path use local Ollama.
 
 On `experiment/gemini-extraction`, ran `gemini-3.5-flash-lite` on the same 10
 development emails using the same two-step extraction prompts and Pydantic
