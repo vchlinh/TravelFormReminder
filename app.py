@@ -1,6 +1,5 @@
 """Local Streamlit interface for reviewing saved emails and drafting the AIT form."""
 
-from functools import partial
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -54,32 +53,23 @@ def extract_files(samples, uploads):
     client = OllamaClient()
     failures = []
     total = len(inputs)
-    activity = st.status("Preparing emails…", state="running")
-    progress = st.progress(0, text=f"0 of {total} emails finished")
     for index, (name, source) in enumerate(inputs, start=1):
-        activity.update(label=f"Processing email {index} of {total}…")
         try:
             content = source.read_bytes() if isinstance(source, Path) else source.getvalue()
             key = sha256(content).hexdigest()
             if key not in st.session_state.emails:
                 text = content.decode("utf-8-sig")
-                progress.progress((index - 1) / total, text=f"Email {index} of {total} · Checking for a booking…")
-                details_started = partial(
-                    progress.progress, (index - 0.5) / total,
-                    text=f"Email {index} of {total} · Extracting booking details…",
-                )
-                with st.spinner("Ollama is running…", show_time=True):
-                    result = extract_email_text(text, client, on_details_started=details_started)
+                with st.spinner(f"Processing email {index} of {total}…", show_time=True):
+                    result = extract_email_text(text, client)
                 st.session_state.emails[key] = (name, text, result.model_dump_json())
         except UnicodeDecodeError:
             failures.append(f"{name} · Save this file as UTF-8 text and try again.")
         except (OSError, ValueError, OllamaError) as error:
             failures.append(f"{name} · {error}")
-        progress.progress(index / total, text=f"{index} of {total} emails finished")
-    activity.update(
-        label=f"Extraction finished · {len(failures)} of {total} failed" if failures else "Extraction finished",
-        state="error" if failures else "complete",
-    )
+    if failures:
+        st.error(f"Extraction finished · {len(failures)} of {total} failed")
+    else:
+        st.success("Extraction finished")
     st.session_state.failures = failures
 
 

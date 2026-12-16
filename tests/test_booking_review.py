@@ -1,8 +1,9 @@
+from contextlib import contextmanager
 from pathlib import Path
 from runpy import run_path
 
 import pytest
-from streamlit.delta_generator import DeltaGenerator
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from travel_form import ollama, schemas
@@ -111,13 +112,16 @@ def test_booking_card_shows_source_metadata_and_gmail_link():
     assert all("No matching quote" not in item.value for item in app.markdown)
 
 
-def test_progress_updates_before_each_ollama_call(monkeypatch):
+def test_one_timed_spinner_wraps_each_email(monkeypatch):
     events = []
-    update_progress = DeltaGenerator.progress
+    spinner = st.spinner
 
-    def track_progress(self, value, text=None):
-        events.append((value, text))
-        return update_progress(self, value, text=text)
+    @contextmanager
+    def track_spinner(text, *, show_time=False):
+        events.append((text, show_time))
+        with spinner(text, show_time=show_time):
+            yield
+        events.append("finished")
 
     def extract(self, prompt, content, schema):
         events.append(schema)
@@ -125,15 +129,15 @@ def test_progress_updates_before_each_ollama_call(monkeypatch):
             return BookingRelevance(has_specific_booking=True)
         return EmailFacts(booking_type=schemas.BookingType.TRANSPORTATION, status=schemas.BookingStatus.CONFIRMED)
 
-    monkeypatch.setattr(DeltaGenerator, "progress", track_progress)
+    monkeypatch.setattr(st, "spinner", track_spinner)
     monkeypatch.setattr(ollama.OllamaClient, "extract", extract)
     app = AppTest.from_file(str(ROOT / "app.py")).run()
-    app.multiselect[0].set_value(["email_01.txt"]).run()
+    app.multiselect[0].set_value(["email_01.txt", "email_02.txt"]).run()
     app.button[0].click().run()
 
     assert not app.exception
+    assert not app.get("progress")
     assert events == [
-        (0.0, "Email 1 of 1 · Checking for a booking…"), BookingRelevance,
-        (0.5, "Email 1 of 1 · Extracting booking details…"), EmailFacts,
-        (1.0, "1 of 1 emails finished"),
+        ("Processing email 1 of 2…", True), BookingRelevance, EmailFacts, "finished",
+        ("Processing email 2 of 2…", True), BookingRelevance, EmailFacts, "finished",
     ]

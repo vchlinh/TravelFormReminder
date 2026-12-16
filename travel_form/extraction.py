@@ -1,6 +1,5 @@
 """Read one saved email and attach its source metadata to the extracted facts."""
 
-from collections.abc import Callable
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -116,9 +115,7 @@ def extract_email(path: Path, client: OllamaClient) -> EmailExtraction:
     return extract_email_text(path.read_text(encoding="utf-8-sig"), client)
 
 
-def extract_email_text(
-    text: str, client: OllamaClient, *, on_details_started: Callable[[], None] | None = None,
-) -> EmailExtraction:
+def extract_email_text(text: str, client: OllamaClient) -> EmailExtraction:
     # 1. Read the file into header metadata and body text. The model gets the subject
     #    and body. Python keeps the source ID for the final record.
     metadata, body = parse_email(text)
@@ -129,8 +126,6 @@ def extract_email_text(
     # 3. For a booking, send the same text again and ask for EmailFacts. A hotel stay
     #    can land in facts.accommodations[0]. For a promotion, build an unrelated record here.
     if relevance.has_specific_booking:
-        if on_details_started is not None:
-            on_details_started()
         facts = client.extract(SYSTEM_PROMPT, content, EmailFacts)
     else:
         facts = EmailFacts(booking_type=BookingType.UNRELATED, status=BookingStatus.NOT_APPLICABLE)

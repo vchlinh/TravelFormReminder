@@ -36,7 +36,7 @@ python -m streamlit run app.py
 Open `http://127.0.0.1:8501` with Ollama running.
 
 1. Select sample emails or upload saved UTF-8 `.txt` emails. Click **Extract bookings**.
-   The progress bar shows the current extraction stage and a timer runs while Ollama works.
+   A spinner shows which email is processing and how long it has been running.
    If a file fails, correct it and click again. Successful results stay in the session.
 2. Read the booking cards and their source email details. Expand **Original
    email** or follow **Open in Gmail** when available. Select the legs and stays

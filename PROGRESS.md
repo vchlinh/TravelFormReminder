@@ -36,8 +36,8 @@
   bookings can supply suggestions without field quotes. Cancelled or conflicting
   bookings stay out of suggestions. Review the details against the source email.
 - Passed 30 default tests. The headless Streamlit checks cover source details,
-  Gmail links, the original email expander, older sessions, and progress updates
-  before each model call. The app shows elapsed time while Ollama runs.
+  Gmail links, the original email expander, older sessions, and the timed spinner
+  shown while each email is processing.
 - Stage 1 extraction gaps still apply. The session keeps edits in memory and can
   lose them when the browser reloads or closes.
 
