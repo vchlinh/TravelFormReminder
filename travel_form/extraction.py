@@ -4,7 +4,7 @@ from datetime import datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
-from travel_form.ollama import OllamaClient
+from travel_form.model_client import ModelClient
 from travel_form.schemas import (
     BookingRelevance,
     BookingStatus,
@@ -111,16 +111,16 @@ def parse_email(text: str) -> tuple[EmailMetadata, str]:
     return metadata, body
 
 
-def extract_email(path: Path, client: OllamaClient) -> EmailExtraction:
+def extract_email(path: Path, client: ModelClient) -> EmailExtraction:
     return extract_email_text(path.read_text(encoding="utf-8-sig"), client)
 
 
-def extract_email_text(text: str, client: OllamaClient) -> EmailExtraction:
+def extract_email_text(text: str, client: ModelClient) -> EmailExtraction:
     # 1. Read the file into header metadata and body text. The model gets the subject
     #    and body. Python keeps the source ID for the final record.
     metadata, body = parse_email(text)
     content = f"Subject: {metadata.subject or ''}\n\nBody:\n{body}"
-    # 2. Call OllamaClient.extract() in ollama.py with the small BookingRelevance schema.
+    # 2. Ask the model for a classification with the small BookingRelevance schema.
     #    The hotel example can come back with has_specific_booking=True.
     relevance = client.extract(RELEVANCE_PROMPT, content, BookingRelevance)
     # 3. For a booking, send the same text again and ask for EmailFacts. A hotel stay

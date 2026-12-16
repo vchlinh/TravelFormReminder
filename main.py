@@ -6,7 +6,9 @@ import sys
 from pathlib import Path
 
 from travel_form.extraction import extract_email
-from travel_form.ollama import OllamaClient, OllamaError
+from travel_form.gemini import GeminiClient
+from travel_form.model_client import ModelError
+from travel_form.ollama import OllamaClient
 
 
 SAMPLE_DIRECTORY = Path(__file__).resolve().parent / "data" / "sample_emails"
@@ -17,6 +19,8 @@ def main() -> int:
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--file", type=Path, help="Extract one saved email.")
     source.add_argument("--all", action="store_true", help="Extract all sample emails.")
+    parser.add_argument("--provider", choices=["ollama", "gemini"], default="ollama",
+                        help="Model provider. Gemini sends email content to Google's API.")
     parser.add_argument("--output-dir", type=Path, help="Also save the JSON in this directory.")
     args = parser.parse_args()
 
@@ -27,15 +31,19 @@ def main() -> int:
         print("No sample emails found.", file=sys.stderr)
         return 1
 
-    client = OllamaClient()
+    try:
+        client = GeminiClient() if args.provider == "gemini" else OllamaClient()
+    except ModelError as error:
+        print(error, file=sys.stderr)
+        return 1
     results = []
     failed = False
     for path in paths:
         try:
             # Next stop is extract_email() in travel_form/extraction.py.
-            # It takes a path and returns an EmailExtraction with metadata, facts, and evidence.
+            # It takes a path and returns an EmailExtraction with source metadata and facts.
             result = extract_email(path, client)
-        except (OSError, ValueError, OllamaError) as error:
+        except (OSError, ValueError, ModelError) as error:
             # A failed email goes to stderr. The loop can still collect results for later files.
             print(f"{path.name}: {error}", file=sys.stderr)
             failed = True

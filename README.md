@@ -62,6 +62,16 @@ python main.py --all
 python main.py --all --output-dir output
 ```
 
+### Try Gemini on the experiment branch
+
+Set `GEMINI_API_KEY` in the ignored `.env` file and install `requirements.txt`.
+Run `python main.py --provider gemini --all --output-dir output/gemini` to test
+the repository samples. Set `GEMINI_MODEL` in `.env` to override the default
+`gemini-3.5-flash-lite`. Gemini sends the email subject and body to Google's API.
+The Streamlit app and CLI default use local Ollama.
+
+### Output and saved email format
+
 The CLI prints a JSON object for a single email or an array for a batch. With
 `--output-dir` it also writes `<email-file-stem>.json` or `extractions.json`.
 Batch processing continues after individual failures, reports them on stderr,

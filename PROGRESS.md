@@ -65,3 +65,18 @@ as misses. This was one run per prompt on the development samples.
 - The promotional email stayed unrelated, the cancellation stayed cancelled,
   and the hotel sample with embedded instructions retained Bratislava and the
   December 13 checkout date.
+
+### Gemini experiment
+
+On `experiment/gemini-extraction`, ran `gemini-3.5-flash-lite` on the same 10
+development emails using the same two-step extraction prompts and Pydantic
+schemas. Gemini got **103/105 (98.1%)** of the existing checks correct. Local
+`gemma3:4b` got **83/105 (79.0%)** with the corresponding prompt.
+
+- Gemini recovered both FlixBus legs, the hostel name and stay dates, both train
+  dates and transport modes, and the original and revised flight times.
+- The two misses were RegioJet service numbers. Gemini returned `1036` and
+  `1035`, leaving off the `RJ` prefix shown in the tickets.
+- The first batch returned HTTP 429 on five emails and HTTP 503 on one. A paced
+  retry completed those six. This was a development-set comparison with one
+  successful result per email and provider. No equivalent timing run was made.
