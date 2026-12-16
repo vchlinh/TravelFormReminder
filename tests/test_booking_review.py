@@ -6,7 +6,8 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from travel_form import ollama, schemas
+from travel_form import schemas
+from travel_form.extraction import GeminiClient
 from travel_form.schemas import BookingRelevance, EmailExtraction, EmailFacts, WeekendPlan
 
 
@@ -107,7 +108,7 @@ def test_booking_card_shows_source_metadata_and_gmail_link():
     }
     link, = app.get("link_button")
     assert link.proto.url == "https://mail.google.com/mail/u/0/#all/18fd3a9ba9c80872"
-    assert app.expander[0].label == "Original email"
+    assert any(expander.label == "Original email" for expander in app.expander)
     assert app.code[0].value == "Original booking text"
     assert all("No matching quote" not in item.value for item in app.markdown)
 
@@ -156,7 +157,8 @@ def test_one_timed_spinner_wraps_each_email(monkeypatch):
         return EmailFacts(booking_type=schemas.BookingType.TRANSPORTATION, status=schemas.BookingStatus.CONFIRMED)
 
     monkeypatch.setattr(st, "spinner", track_spinner)
-    monkeypatch.setattr(ollama.OllamaClient, "extract", extract)
+    monkeypatch.setattr(GeminiClient, "__init__", lambda self: None)
+    monkeypatch.setattr(GeminiClient, "extract", extract)
     app = AppTest.from_file(str(ROOT / "app.py")).run()
     app.multiselect[0].set_value(["email_01.txt", "email_02.txt"]).run()
     app.button[0].click().run()

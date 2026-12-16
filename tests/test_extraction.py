@@ -7,7 +7,7 @@ from unittest.mock import Mock
 import pytest
 from pydantic import ValidationError
 
-import main
+from travel_form import extraction
 from travel_form.extraction import extract_email, parse_email, read_email
 from travel_form.ollama import OllamaClient
 from travel_form.schemas import AITTravelForm, BookingRelevance, EmailFacts, WeekendPlan
@@ -134,24 +134,24 @@ def test_transportation_time_cannot_have_a_guessed_offset():
 
 
 def test_gemini_requires_a_key(monkeypatch):
-    monkeypatch.setattr(main, "load_dotenv", lambda _: None)
+    monkeypatch.setattr(extraction, "load_dotenv", lambda _: None)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     with pytest.raises(ValueError, match="GEMINI_API_KEY"):
-        main.GeminiClient()
+        extraction.GeminiClient()
 
 
 @pytest.mark.parametrize("content", ['{"has_specific_booking":true}', '{"has_specific_booking":"true"}'])
 def test_gemini_requests_and_validates_the_output_schema(monkeypatch, content):
-    monkeypatch.setattr(main, "load_dotenv", lambda _: None)
+    monkeypatch.setattr(extraction, "load_dotenv", lambda _: None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setenv("GEMINI_MODEL", "test-model")
     factory = Mock()
-    monkeypatch.setattr(main, "OpenAI", factory)
+    monkeypatch.setattr(extraction, "OpenAI", factory)
     create = factory.return_value.chat.completions.create
     create.return_value = SimpleNamespace(choices=[SimpleNamespace(
         finish_reason="stop", message=SimpleNamespace(content=content),
     )])
-    client = main.GeminiClient()
+    client = extraction.GeminiClient()
 
     if content == '{"has_specific_booking":true}':
         assert client.extract("Classify the booking", "Test email", BookingRelevance).has_specific_booking

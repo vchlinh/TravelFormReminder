@@ -2,13 +2,14 @@
 
 Review saved booking emails and prepare an editable AIT Weekend Travel Form.
 Stage 1 extracts facts from each email using local `gemma3:4b`. Stage 2 adds a
-Streamlit interface for reviewing those facts and drafting answers. See the
+Streamlit interface for reviewing those facts and drafting answers. Stage 3 adds
+read-only Gmail as an optional input. See the
 [travel form](docs/travel_form.md), [project proposal](docs/proposal.md), and
 [progress log](PROGRESS.md).
 
 ## Setup
 
-Use Python 3.11 or later and install [Ollama](https://ollama.com/download).
+Use Python 3.11 or later.
 
 ```bash
 python3 -m venv .venv
@@ -16,24 +17,17 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-With Ollama running, download the model once.
-
-```bash
-ollama pull gemma3:4b
-```
-
-The client sends email content to Ollama on `127.0.0.1:11434` and uses the installed
-local model. To run the server with cloud features disabled, start it with
-`OLLAMA_NO_CLOUD=1 ollama serve`, or configure an existing Ollama app or service
-using the [Ollama local-only instructions](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features).
-
 ## Run the Streamlit app
+
+Set `GEMINI_API_KEY` in the ignored `.env` file. Streamlit uses
+`gemini-3.5-flash-lite` by default. Set `GEMINI_MODEL` in `.env` to override it.
 
 ```bash
 python -m streamlit run app.py
 ```
 
-Open `http://127.0.0.1:8501` with Ollama running.
+Open `http://127.0.0.1:8501`. Clicking Extract sends the selected emails’
+subjects and bodies to Google Gemini.
 
 1. Select sample emails or upload saved UTF-8 `.txt` emails. Click **Extract bookings**.
    A spinner shows which email is processing and how long it has been running.
@@ -54,7 +48,39 @@ The app keeps uploaded text and drafts in server memory for the current browser
 session. Edits survive normal Streamlit reruns. Reloading or closing the session
 can lose them, so download the answers before leaving if you want to keep them.
 
+### Connect Gmail
+
+1. In Google Cloud, [enable the Gmail API and configure OAuth](https://developers.google.com/workspace/gmail/api/quickstart/python).
+   Configure the consent screen for your account, add your account as a test user
+   if the app is External and in Testing, and create a **Desktop app** OAuth client.
+   Use the `https://www.googleapis.com/auth/gmail.readonly` scope.
+2. Save the downloaded client as `credentials.json` in the project root and
+   reinstall `requirements.txt` if you upgraded from Stage 2. Run Streamlit on
+   the same computer as your browser. Open **Add from Gmail**, click **Connect
+   Gmail**, and approve read-only access in the browser.
+3. Edit the default query if needed, then click **Search Gmail**. Results show
+   headers only. Select the emails you want, then choose **Preview selected Gmail
+   emails** or **Extract selected Gmail emails**. Open a booking and select it to
+   verify that it fills the draft. Check **Open in Gmail** with the correct account
+   signed in to your browser.
+
+`credentials.json` and `token.json` are ignored by Git. The app creates and
+refreshes `token.json` locally with owner-only permissions on Unix. **Clear session**
+clears results and previews. **Connect Gmail** reconnects if access expires.
+External apps in Testing can receive [refresh tokens that expire after seven days](https://developers.google.com/identity/protocols/oauth2#expiration).
+
+Gmail messages use the same Gemini extraction as uploads. Search and preview
+do not call Gemini. The app prefers a
+plain-text body, converts HTML to text locally, and skips separate attachments.
+Email previews aren't rendered as HTML. Gmail links use the browser's first Gmail
+account, which may differ from the account authorized in the app.
+
 ## Extract saved emails from the CLI
+
+The CLI defaults to local Ollama. With [Ollama](https://ollama.com/download)
+running, download the model with `ollama pull gemma3:4b`. See the
+[Ollama local-only instructions](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+to disable cloud features in the local server.
 
 ```bash
 python main.py --file data/sample_emails/email_01.txt
@@ -64,11 +90,8 @@ python main.py --all --output-dir output
 
 ### Try Gemini from the CLI
 
-Set `GEMINI_API_KEY` in the ignored `.env` file and install `requirements.txt`.
 Run `python main.py --provider gemini --all --output-dir output/gemini` to test
-the repository samples. Set `GEMINI_MODEL` in `.env` to override the default
-`gemini-3.5-flash-lite`. Gemini sends the email subject and body to Google's API.
-The Streamlit app and CLI default use local Ollama.
+the repository samples with the same Gemini settings as Streamlit.
 
 ### Output and saved email format
 
@@ -92,8 +115,8 @@ passenger names, booking references, and source email metadata.
 1. `travel_form/extraction.py` reads the saved headers and body. Python attaches
    the original email ID, subject, sender, received timestamp, and Gmail message ID
    when available to each email's extraction.
-2. `travel_form/ollama.py` sends the subject and body with a prompt and a Pydantic
-   JSON schema. A focused classification call checks for a specific booking.
+2. The model client sends the subject and body with a prompt and a Pydantic JSON
+   schema. A focused classification call checks for a specific booking.
    Relevant emails then get a separate call to extract details. The client
    validates both responses and reports connection, model, and response errors.
 3. `travel_form/schemas.py` defines booking types and statuses, transportation
@@ -130,8 +153,8 @@ python -m pytest -q
 RUN_OLLAMA_TESTS=1 python -m pytest -q tests/test_ollama_integration.py
 ```
 
-The default run tests parsing, schemas, source metadata, booking cards, Ollama
-error handling with local mocks, and form preparation. The opt-in smoke tests use the installed model
+The default run tests parsing, schemas, source metadata, booking cards, Gmail OAuth
+and retrieval with mocks, and form preparation. The opt-in smoke tests use the installed model
 for promotion, cancellation, and embedded-instruction examples. The ten sample
 emails are a development dataset. Check accuracy on separate emails before
 drawing conclusions about other providers or formats.

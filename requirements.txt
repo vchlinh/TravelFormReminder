@@ -2,3 +2,6 @@ pydantic>=2.10,<3
 streamlit>=1.50,<2
 openai>=2,<3
 python-dotenv>=1,<2
+google-api-python-client>=2,<3
+google-auth-oauthlib>=1.2.2,<2
+beautifulsoup4>=4.12,<5

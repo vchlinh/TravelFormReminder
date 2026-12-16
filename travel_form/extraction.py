@@ -2,7 +2,13 @@
 
 from datetime import datetime
 from email.utils import parsedate_to_datetime
+import json
+import os
 from pathlib import Path
+
+from dotenv import load_dotenv
+from openai import APIError, OpenAI
+from pydantic import ValidationError
 
 from travel_form.schemas import (
     BookingRelevance,
@@ -70,6 +76,45 @@ Return only the boolean in the requested JSON object.
 def read_email(path: Path) -> tuple[EmailMetadata, str]:
     """Parse UTF-8 header lines followed by a blank line and the message body."""
     return parse_email(path.read_text(encoding="utf-8-sig"))
+
+
+class GeminiClient:
+    def __init__(self):
+        load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+        key = os.getenv("GEMINI_API_KEY")
+        if not key:
+            raise ValueError("Set GEMINI_API_KEY in .env to use Gemini.")
+        self.model = os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite"
+        self.client = OpenAI(
+            api_key=key, base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+            timeout=60, max_retries=0,
+        )
+
+    def extract(self, system_prompt, email_content, schema):
+        output_schema = schema.model_json_schema()
+        prompt = system_prompt + "\n\nOutput JSON schema:\n" + json.dumps(output_schema)
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model, temperature=0,
+                messages=[
+                    {"role": "system", "content": prompt},
+                    {"role": "user", "content": email_content},
+                ],
+                response_format={
+                    "type": "json_schema",
+                    "json_schema": {"name": schema.__name__, "schema": output_schema},
+                },
+            )
+        except APIError as error:
+            reason = getattr(error, "status_code", type(error).__name__)
+            raise ValueError(f"Gemini request failed ({reason}).") from None
+        choice = response.choices[0] if response.choices else None
+        if not choice or choice.finish_reason != "stop" or not choice.message.content:
+            raise ValueError("Gemini returned an incomplete response.")
+        try:
+            return schema.model_validate_json(choice.message.content)
+        except ValidationError:
+            raise ValueError(f"Gemini returned invalid {schema.__name__} JSON.") from None
 
 
 def parse_email(text: str) -> tuple[EmailMetadata, str]:

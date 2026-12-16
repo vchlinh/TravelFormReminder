@@ -2,55 +2,15 @@
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 
-from dotenv import load_dotenv
-from openai import APIError, OpenAI
-from pydantic import ValidationError
-
-from travel_form.extraction import extract_email
+from travel_form.extraction import GeminiClient, extract_email
 from travel_form.ollama import OllamaClient, OllamaError
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 SAMPLE_DIRECTORY = PROJECT_ROOT / "data" / "sample_emails"
-
-
-class GeminiClient:
-    def __init__(self):
-        load_dotenv(PROJECT_ROOT / ".env")
-        key = os.getenv("GEMINI_API_KEY")
-        if not key:
-            raise ValueError("Set GEMINI_API_KEY in .env to use Gemini.")
-        self.model = os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite"
-        self.client = OpenAI(
-            api_key=key, base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
-            timeout=60, max_retries=0,
-        )
-
-    def extract(self, system_prompt, email_content, schema):
-        output_schema = schema.model_json_schema()
-        prompt = system_prompt + "\n\nOutput JSON schema:\n" + json.dumps(output_schema)
-        response = self.client.chat.completions.create(
-            model=self.model, temperature=0,
-            messages=[
-                {"role": "system", "content": prompt},
-                {"role": "user", "content": email_content},
-            ],
-            response_format={
-                "type": "json_schema",
-                "json_schema": {"name": schema.__name__, "schema": output_schema},
-            },
-        )
-        choice = response.choices[0] if response.choices else None
-        if not choice or choice.finish_reason != "stop" or not choice.message.content:
-            raise ValueError("Gemini returned an incomplete response.")
-        try:
-            return schema.model_validate_json(choice.message.content)
-        except ValidationError:
-            raise ValueError(f"Gemini returned invalid {schema.__name__} JSON.") from None
 
 
 def main() -> int:
@@ -78,10 +38,6 @@ def main() -> int:
     for path in paths:
         try:
             results.append(extract_email(path, client).model_dump(mode="json"))
-        except APIError as error:
-            reason = getattr(error, "status_code", type(error).__name__)
-            print(f"{path.name}: Gemini request failed ({reason}).", file=sys.stderr)
-            failed = True
         except (OSError, ValueError, OllamaError) as error:
             print(f"{path.name}: {error}", file=sys.stderr)
             failed = True

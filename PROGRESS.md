@@ -28,7 +28,8 @@
 **Status:** Implemented and tested with Streamlit's headless test runner. Manual
 testing has started. Full browser verification remains open.
 
-- Run `python -m streamlit run app.py` with local Ollama running.
+- Run `python -m streamlit run app.py`. Stage 3 changes the Streamlit extraction
+  provider from local Ollama to Gemini.
 - Select sample emails or upload text files. Review each booking and its source,
   then select the legs and stays that belong to your trip.
 - Booking cards show the source subject, sender, and received timestamp. A Gmail
@@ -69,8 +70,8 @@ as misses. This was one run per prompt on the development samples.
 
 ### Gemini experiment
 
-Gemini is available on `stage-2-streamlit` through `python main.py --provider
-gemini --all`. Streamlit and the default CLI path use local Ollama.
+Gemini was introduced on `stage-2-streamlit` through `python main.py --provider
+gemini --all`. The default CLI path still uses local Ollama.
 
 On `experiment/gemini-extraction`, ran `gemini-3.5-flash-lite` on the same 10
 development emails using the same two-step extraction prompts and Pydantic
@@ -84,3 +85,21 @@ schemas. Gemini got **103/105 (98.1%)** of the existing checks correct. Local
 - The first batch returned HTTP 429 on five emails and HTTP 503 on one. A paced
   retry completed those six. This was a development-set comparison with one
   successful result per email and provider. No equivalent timing run was made.
+
+## Stage 3 — Read booking emails from Gmail
+
+**Status:** Implemented on `stage-3-gmail`. Live OAuth and Gmail browser review
+remain open. See [Connect Gmail](README.md#connect-gmail) for Google Cloud setup.
+
+- Connect with a Google Desktop OAuth client using the `gmail.readonly` scope.
+  The local token is reused and refreshed. Search loads headers one page at a
+  time. Preview and extraction fetch only the selected message bodies.
+- Streamlit uses Gemini to extract Gmail, sample, and uploaded emails into the
+  same booking cards and editable draft. Extract sends the selected subjects
+  and bodies to Google using `GEMINI_API_KEY`. Search and preview do not call
+  Gemini. Multipart plain-text and HTML messages are
+  supported. Separate attachments and messages without a readable body are
+  skipped. Gmail web links use the first signed-in browser account.
+- The default suite passed **38 tests** with **3 opt-in Ollama tests skipped**.
+  Mocked checks cover read-only authorization and refresh, MIME body selection,
+  and the search-to-Gemini-to-draft flow, including pagination and preview reuse.

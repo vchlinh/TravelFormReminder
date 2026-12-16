@@ -8,12 +8,12 @@ from urllib.parse import quote
 
 import streamlit as st
 
-from travel_form.extraction import extract_email_text
+from travel_form.extraction import GeminiClient, extract_email_text
 from travel_form.form_preparation import (
     DATE_FIELDS, MODE_LABELS, QUESTIONS, SUGGESTED_FIELDS, Booking,
     booking_issues, booking_records, format_answers, format_datetime, parse_datetime, prepare_form,
 )
-from travel_form.ollama import OllamaClient, OllamaError
+from travel_form.gmail import GmailError, open_gmail
 from travel_form.schemas import (
     AITTravelForm, AccommodationBooking, BookingStatus, EmailExtraction, EmailMetadata,
     TransportationChoice, TransportMode, WeekendPlan,
@@ -46,16 +46,25 @@ def clear_session():
     st.session_state.input_version = version
 
 
-def extract_files(samples, uploads):
+def extract_files(samples, uploads, gmail_inputs=(), failures=None):
     """Retain successful files and retry only incomplete ones on the next click."""
     inputs = [(name, SAMPLE_DIR / name) for name in samples]
     inputs.extend((upload.name, upload) for upload in uploads)
-    client = OllamaClient()
-    failures = []
-    total = len(inputs)
+    inputs.extend(gmail_inputs)
+    failures = list(failures or [])
+    if inputs:
+        try:
+            client = GeminiClient()
+        except ValueError as error:
+            st.session_state.failures = [*failures, str(error)]
+            return
+    total = len(inputs) + len(failures)
     for index, (name, source) in enumerate(inputs, start=1):
         try:
-            content = source.read_bytes() if isinstance(source, Path) else source.getvalue()
+            if isinstance(source, Path):
+                content = source.read_bytes()
+            else:
+                content = source if isinstance(source, bytes) else source.getvalue()
             key = sha256(content).hexdigest()
             if key not in st.session_state.emails:
                 text = content.decode("utf-8-sig")
@@ -64,13 +73,103 @@ def extract_files(samples, uploads):
                 st.session_state.emails[key] = (name, text, result.model_dump_json())
         except UnicodeDecodeError:
             failures.append(f"{name} · Save this file as UTF-8 text and try again.")
-        except (OSError, ValueError, OllamaError) as error:
+        except (OSError, ValueError) as error:
             failures.append(f"{name} · {error}")
     if failures:
         st.error(f"Extraction finished · {len(failures)} of {total} failed")
     else:
         st.success("Extraction finished")
     st.session_state.failures = failures
+
+
+def read_gmail_selection(selected, results):
+    cache = st.session_state.setdefault("gmail_bodies", {})
+    failures = []
+    missing = [message_id for message_id in selected if message_id not in cache]
+    if missing:
+        try:
+            gmail = open_gmail()
+        except GmailError as error:
+            failures.extend(f"{results[message_id].subject or message_id} · {error}" for message_id in missing)
+        else:
+            with st.spinner("Reading selected Gmail emails…", show_time=True):
+                for message_id in missing:
+                    try:
+                        cache[message_id] = gmail.read_email(message_id)
+                    except GmailError as error:
+                        failures.append(f"{results[message_id].subject or message_id} · {error}")
+    inputs = [
+        (f"Gmail · {results[message_id].subject or message_id}", cache[message_id].encode("utf-8"))
+        for message_id in selected if message_id in cache
+    ]
+    return inputs, failures
+
+
+def show_gmail(version):
+    state = st.session_state
+    selection_key = f"gmail_selection:{version}"
+
+    def load_page(query, page_token=None):
+        try:
+            if not query.strip():
+                raise GmailError("Enter a Gmail search query.")
+            with st.spinner("Searching Gmail…"):
+                rows, next_page = open_gmail().search_emails(query.strip(), page_token)
+        except GmailError as error:
+            st.error(str(error))
+            return
+        if page_token is None:
+            state.gmail_results = {}
+            state.gmail_query_used = query.strip()
+            state.pop(selection_key, None)
+            state.pop("gmail_previews", None)
+        state.gmail_results.update({email.email_id: email for email in rows})
+        state.gmail_next_page = next_page
+
+    if st.button("Connect Gmail", help="Authorize or reconnect in your browser."):
+        try:
+            with st.spinner("Waiting for Google authorization…"):
+                open_gmail(authorize=True)
+        except GmailError as error:
+            st.error(str(error))
+        else:
+            for key in ("gmail_results", "gmail_next_page", "gmail_bodies", "gmail_previews", selection_key):
+                state.pop(key, None)
+            st.success("Gmail connected with read-only access.")
+
+    with st.form(f"gmail_search:{version}"):
+        query = st.text_input(
+            "Gmail search", value='newer_than:1y {"booking confirmation" "reservation confirmation" itinerary "e-ticket"}',
+        )
+        if st.form_submit_button("Search Gmail"):
+            load_page(query)
+    if state.get("gmail_next_page") and st.button("Load more Gmail results"):
+        load_page(state.gmail_query_used, state.gmail_next_page)
+
+    results = state.get("gmail_results")
+    if not results:
+        if results is not None:
+            st.info("No matching Gmail emails on this page.")
+        return
+
+    def search_label(message_id):
+        email = results[message_id]
+        received = email.received.date().isoformat() if email.received else None
+        return " · ".join(part for part in (email.subject or "No subject", email.sender, received) if part)
+
+    selected = st.multiselect("Select Gmail emails", list(results), format_func=search_label, key=selection_key)
+    if st.button("Preview selected Gmail emails", disabled=not selected):
+        _, failures = read_gmail_selection(selected, results)
+        state.gmail_previews = selected
+        for failure in dict.fromkeys(failures):
+            st.error(literal_markdown(failure))
+    for message_id in state.get("gmail_previews", []):
+        if message_id in selected and message_id in state.gmail_bodies:
+            with st.expander(literal_markdown(search_label(message_id)), expanded=True):
+                st.code(state.gmail_bodies[message_id], language=None, wrap_lines=True)
+    if st.button("Extract selected Gmail emails", disabled=not selected):
+        inputs, failures = read_gmail_selection(selected, results)
+        extract_files([], [], inputs, failures)
 
 
 def plain_value(value) -> str:
@@ -277,6 +376,7 @@ def main():
 
     st.title("AIT Travel Form Assistant")
     st.header("Add emails")
+    st.caption("Extraction sends the selected emails’ subjects and bodies to Google Gemini.")
     with st.container(border=True):
         samples = st.multiselect("Choose sample emails", sorted(path.name for path in SAMPLE_DIR.glob("*.txt")),
                                  key=f"samples:{version}")
@@ -285,6 +385,8 @@ def main():
         if st.button("Extract bookings", type="primary", disabled=not (samples or uploads)):
             extract_files(samples, uploads)
         st.button("Clear session", on_click=clear_session)
+    with st.expander("Add from Gmail"):
+        show_gmail(version)
     for failure in st.session_state.failures:
         st.error(literal_markdown(failure))
 
