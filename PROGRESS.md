@@ -32,10 +32,11 @@
   then select the legs and stays that belong to your trip.
 - Booking cards show the source subject, sender, and received timestamp. A Gmail
   message ID adds a link to Gmail. The saved email can also be opened in the app.
-- Edit the suggested answers and copy or download the completed form. Selected
-  bookings can supply suggestions without field quotes. Cancelled or conflicting
-  bookings stay out of suggestions. Review the details against the source email.
-- Passed 30 default tests. The headless Streamlit checks cover source details,
+- Select bookings to open and prefill the editable travel draft, then copy or
+  download the completed form. Partial bookings retain their known details.
+  Cancelled or conflicting bookings stay out of suggestions. Review the details
+  against the source email.
+- Passed 32 default tests. The headless Streamlit checks cover draft prefilling, source details,
   Gmail links, the original email expander, older sessions, and the timed spinner
   shown while each email is processing.
 - Stage 1 extraction gaps still apply. The session keeps edits in memory and can

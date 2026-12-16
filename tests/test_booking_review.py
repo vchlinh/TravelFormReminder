@@ -112,6 +112,32 @@ def test_booking_card_shows_source_metadata_and_gmail_link():
     assert all("No matching quote" not in item.value for item in app.markdown)
 
 
+def test_selecting_a_booking_fills_the_editable_travel_draft():
+    saved = EmailExtraction.model_validate_json('''{
+      "metadata": {"email_id": "sample"},
+      "facts": {"booking_type": "transportation", "status": "confirmed", "transportation": [{
+        "departure_city": "Budapest", "arrival_city": "Venice", "departure_date": "2026-10-25",
+        "departure_time": "05:55", "arrival_time": "07:15", "mode": "plane", "service_number": "FR 629"
+      }]}
+    }''')
+    app = AppTest.from_file(str(ROOT / "app.py"))
+    app.session_state["emails"] = {"sample": ("sample.txt", "Flight to Venice", saved.model_dump_json())}
+    app.run()
+    assert app.radio(key="answer:weekend_plan").value is None
+
+    app.checkbox[0].check().run()
+
+    assert not app.exception
+    assert app.radio(key="answer:weekend_plan").value is WeekendPlan.TRAVELING
+    assert app.text_input(key="answer:departure_from_budapest").value == "10/25/2026 05:55 AM"
+    assert app.text_area(key="answer:transportation_numbers").value == "Budapest - Venice · FR 629"
+    assert not app.text_input(key="answer:return_to_budapest").value
+
+    app.radio(key="answer:weekend_plan").set_value(WeekendPlan.STAYING).run()
+    assert app.radio(key="answer:weekend_plan").value is WeekendPlan.STAYING
+    assert not app.text_area
+
+
 def test_one_timed_spinner_wraps_each_email(monkeypatch):
     events = []
     spinner = st.spinner

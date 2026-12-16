@@ -40,7 +40,8 @@ def test_suggestions_use_selected_fields_and_keep_manual_answers_blank():
     assert draft.accommodations == "Example Hotel, Vienna"
     assert draft.transportation_numbers == "Budapest - Vienna · RJ 12"
     assert draft.transportation_methods[0].mode == TransportMode.TRAIN
-    assert draft.name is draft.companions is draft.weekend_plan is None
+    assert draft.name is draft.companions is None
+    assert draft.weekend_plan == WeekendPlan.TRAVELING
 
 
 def test_missing_fields_stay_blank_and_are_flagged_for_review():
@@ -49,6 +50,19 @@ def test_missing_fields_stay_blank_and_are_flagged_for_review():
     assert draft.departure_from_budapest is None
     assert draft.transportation_numbers is None
     assert notes
+
+
+def test_partial_bookings_keep_known_details_in_the_draft():
+    ticket = sample("ticket", train(arrival_city=None, departure_date=None, arrival_date=None))
+    stay = sample("stay", AccommodationBooking(city="Vienna", address="7 Example Street"))
+    selected = booking_records("ticket", ticket) + booking_records("stay", stay)
+    draft, notes = prepare_form(selected, {})
+
+    assert draft.cities_and_dates == "Budapest"
+    assert draft.transportation_numbers == "Budapest · RJ 12"
+    assert draft.accommodations == "Vienna, 7 Example Street"
+    assert draft.departure_from_budapest is draft.return_to_budapest is None
+    assert len(notes) == 2
 
 
 def test_cancellation_blocks_its_own_details_and_matching_confirmation():

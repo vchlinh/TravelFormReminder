@@ -150,7 +150,7 @@ def show_emails():
     if not extractions:
         st.info("Extract an email to review its bookings here.")
     else:
-        st.write("Check the extracted details against the source email, then select the legs and stays that belong to this trip.")
+        st.write("Check the details against the source email, then select the legs and stays to fill your travel draft.")
     for key, (name, original, _) in st.session_state.emails.items():
         result = extractions[key]
         st.subheader(literal_markdown(name))
@@ -212,7 +212,7 @@ def show_form(suggestions: AITTravelForm, notes: list[str]):
     st.button("Reset suggestions", on_click=reset_suggestions)
     name = answer_widget("name", st.text_input, "")
     weekend_plan = answer_widget(
-        "weekend_plan", st.radio, None, options=list(WeekendPlan),
+        "weekend_plan", st.radio, suggestions.weekend_plan, options=list(WeekendPlan),
         format_func=lambda plan: plan.value, index=None,
     )
     fields = {"name": optional_text(name), "weekend_plan": weekend_plan}

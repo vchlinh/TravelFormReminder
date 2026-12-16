@@ -41,7 +41,8 @@ Open `http://127.0.0.1:8501` with Ollama running.
 2. Read the booking cards and their source email details. Expand **Original
    email** or follow **Open in Gmail** when available. Select the legs and stays
    that belong to one trip.
-3. Choose your weekend plans, review the suggestions, and fill in missing answers.
+3. Selecting bookings opens the travel draft and fills the available answers.
+   Review the suggestions, confirm your weekend plans, and fill in missing answers.
    **Reset suggestions** clears your edits to fields that can be prefilled. Your
    name, weekend choice, companions, additional information, and any description
    of other transportation stay as entered.

@@ -213,7 +213,7 @@ def prepare_form(
         else:
             stays.append(booking)
 
-    legs.sort(key=lambda leg: (leg.details.departure_date or date.max, leg.key))
+    legs.sort(key=lambda leg: (leg.details.departure_date or date.max, leg.details.departure_time or time.max, leg.key))
     stays.sort(key=lambda stay: (stay.details.check_in_date or date.max, stay.key))
     city_lines: list[tuple[date, time, str]] = []
     lodging_lines, services = [], []
@@ -228,20 +228,20 @@ def prepare_form(
         arrival_time = leg.details.arrival_time
         number = leg.details.service_number
         mode = leg.details.mode
-        if not (origin and destination and start and end and number and mode):
+        if not (origin and destination and start and end and departure_time and arrival_time and number and mode):
             notes.append(f"Review incomplete transportation details in {leg.extraction.metadata.email_id}.")
         if start and end and end < start:
             notes.append("A travel leg has an arrival date before its departure date. Check the source.")
             start = end = None
-        if origin and destination:
-            route = f"{origin} - {destination}"
-            if start:
-                dates = f"{start:%m/%d/%Y}"
-                if end and end != start:
-                    dates += f" - {end:%m/%d/%Y}"
-                city_lines.append((start, departure_time or time.max, f"{route} ({dates})"))
-            if number:
-                services.append(f"{route} · {number}")
+        route = f"{origin} - {destination}" if origin and destination else origin or destination
+        if route:
+            when = start or end
+            dates = f"{when:%m/%d/%Y}" if when else ""
+            if start and end and end != start:
+                dates += f" - {end:%m/%d/%Y}"
+            city_lines.append((when or date.max, departure_time or time.max, f"{route} ({dates})" if dates else route))
+        if number:
+            services.append(f"{route} · {number}" if route else number)
         if mode and mode not in modes:
             modes.append(mode)
         if normalize(leg.details.departure_city) == "budapest":
@@ -258,12 +258,12 @@ def prepare_form(
         if start and end and end < start:
             notes.append("A stay has a checkout date before check-in. Check the source.")
             start = end = None
-        if city and start and end:
-            city_lines.append((start, time.max, f"{city} ({start:%m/%d/%Y} - {end:%m/%d/%Y})"))
-        if name:
-            title = f"{name}, {city}" if city else name
-            details = [address, stay.details.phone, stay.details.email]
-            lodging_lines.append(", ".join([title, *(value for value in details if value)]))
+        if city and (when := start or end):
+            dates = f"{start:%m/%d/%Y} - {end:%m/%d/%Y}" if start and end else f"{when:%m/%d/%Y}"
+            city_lines.append((when, time.max, f"{city} ({dates})"))
+        details = [name, city, address, stay.details.phone, stay.details.email]
+        if details := [value for value in details if value]:
+            lodging_lines.append(", ".join(details))
 
     def unambiguous(values: list[datetime | None], label: str) -> datetime | None:
         options = set(values)
@@ -277,6 +277,7 @@ def prepare_form(
         notes.append("The Budapest return is before the departure. Confirm both times.")
         departure = arrival = None
     draft = AITTravelForm(
+        weekend_plan=WeekendPlan.TRAVELING if legs or stays else None,
         cities_and_dates=unique_lines([line for _, _, line in sorted(city_lines)]),
         accommodations=unique_lines(lodging_lines),
         departure_from_budapest=departure,
