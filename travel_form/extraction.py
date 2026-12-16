@@ -4,7 +4,6 @@ from datetime import datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
-from travel_form.model_client import ModelClient
 from travel_form.schemas import (
     BookingRelevance,
     BookingStatus,
@@ -111,11 +110,11 @@ def parse_email(text: str) -> tuple[EmailMetadata, str]:
     return metadata, body
 
 
-def extract_email(path: Path, client: ModelClient) -> EmailExtraction:
+def extract_email(path: Path, client) -> EmailExtraction:
     return extract_email_text(path.read_text(encoding="utf-8-sig"), client)
 
 
-def extract_email_text(text: str, client: ModelClient) -> EmailExtraction:
+def extract_email_text(text: str, client) -> EmailExtraction:
     # 1. Read the file into header metadata and body text. The model gets the subject
     #    and body. Python keeps the source ID for the final record.
     metadata, body = parse_email(text)

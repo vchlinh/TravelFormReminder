@@ -2,13 +2,14 @@
 
 import json
 from http.client import HTTPConnection, HTTPException
+from typing import TypeVar
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
-from travel_form.model_client import ModelError, Output
+Output = TypeVar("Output", bound=BaseModel)
 
 
-class OllamaError(ModelError):
+class OllamaError(RuntimeError):
     """An inference or response validation failure."""
 
 

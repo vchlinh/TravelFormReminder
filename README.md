@@ -62,7 +62,7 @@ python main.py --all
 python main.py --all --output-dir output
 ```
 
-### Try Gemini on the experiment branch
+### Try Gemini from the CLI
 
 Set `GEMINI_API_KEY` in the ignored `.env` file and install `requirements.txt`.
 Run `python main.py --provider gemini --all --output-dir output/gemini` to test
