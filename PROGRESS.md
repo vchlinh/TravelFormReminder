@@ -6,7 +6,7 @@
 
 ### What we accomplished
 
-- Built a command that uses local Gemma through Ollama to turn saved emails into JSON. Each email gets its own record with booking facts, the original email ID, and evidence checks.
+- Built a command that uses local Gemma through Ollama to turn saved emails into JSON. Each record contains booking facts and the source email metadata parsed by Python.
 - Ran all 10 sample emails. The pipeline kept separate tickets with a shared reference and captured the different arrival and departure cities.
 - Passed 19 automated tests without Ollama and 3 live Ollama smoke tests for a promotion, a cancellation, and an email with embedded instructions.
 
@@ -22,7 +22,6 @@
 
 - The batch missed a return bus leg and lodging details, and misread two numeric ticket dates.
 - The schedule change was detected, but a focused follow-up recovered only the original flight times.
-- A matching quote shows that the text appears in the email. Check that it supports the extracted detail.
 
 ## Stage 2 — Review bookings and edit the travel form
 
@@ -31,11 +30,37 @@
 - Run `python -m streamlit run app.py` with local Ollama running.
 - Select sample emails or upload text files. Review each booking and its source,
   then select the legs and stays that belong to your trip.
-- Edit the suggested answers and copy or download the completed form. Cancelled
-  bookings stay out of suggestions. Missing, unsupported, or conflicting details
-  need manual review.
-- Passed 24 default tests and 3 live Ollama smoke tests. Local Streamlit startup
-  and headless checks for partial failures, edits, reset, and session clearing
-  also passed.
+- Booking cards show the source subject, sender, and received timestamp. A Gmail
+  message ID adds a link to Gmail. The saved email can also be opened in the app.
+- Edit the suggested answers and copy or download the completed form. Selected
+  bookings can supply suggestions without field quotes. Cancelled or conflicting
+  bookings stay out of suggestions. Review the details against the source email.
+- Passed 30 default tests. The headless Streamlit checks cover source details,
+  Gmail links, the original email expander, older sessions, and progress updates
+  before each model call. The app shows elapsed time while Ollama runs.
 - Stage 1 extraction gaps still apply. The session keeps edits in memory and can
   lose them when the browser reloads or closes.
+
+### Email-level citations and extraction accuracy
+
+Ran all 10 sample emails through local `gemma3:4b` and compared the results with
+the two earlier runs. Scored 105 checks against the source emails, including
+booking classifications, references, record counts, routes, dates, times,
+service numbers, and lodging details. Missing and incorrect values both count
+as misses. This was one run per prompt on the development samples.
+
+| Prompt | Correct checks | Missing | Incorrect |
+| --- | ---: | ---: | ---: |
+| Original field quotes | 73/105 (69.5%) | 24 | 8 |
+| Revised verbatim quotes | 86/105 (81.9%) | 14 | 5 |
+| Email-level citations | 83/105 (79.0%) | 13 | 9 |
+
+- The simplified prompt recovered the hostel checkout date but used the room
+  type as the hostel name. It still missed the return bus and treated both
+  RegioJet tickets as flights with incorrect dates.
+- The schedule-change email still needs particular care. Gemma marked the old
+  times as revised and omitted the actual revised times. Form suggestions use
+  the model's normalized dates now that the quote-based date check is gone.
+- The promotional email stayed unrelated, the cancellation stayed cancelled,
+  and the hotel sample with embedded instructions retained Bratislava and the
+  December 13 checkout date.

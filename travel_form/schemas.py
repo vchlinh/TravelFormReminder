@@ -39,6 +39,7 @@ class EmailMetadata(Schema):
     subject: Text | None = None
     sender: Text | None = None
     received: datetime | None = None
+    gmail_message_id: Text | None = None
 
 
 class BookingType(str, Enum):
@@ -65,18 +66,7 @@ class TransportMode(str, Enum):
     OTHER = "other"
 
 
-class EvidenceQuote(Schema):
-    fields: Annotated[list[Text], Field(min_length=1)]
-    excerpt: Text
-
-
-class SupportedFacts(Schema):
-    # check_evidence() reads these proposed quotes. exclude=True leaves them out of
-    # the serialized facts because the final record has a separate checked evidence list.
-    evidence: list[EvidenceQuote] = Field(default_factory=list, exclude=True)
-
-
-class TransportationSegment(SupportedFacts):
+class TransportationSegment(Schema):
     mode: TransportMode | None = None
     operator: Text | None = None
     service_number: Text | None = None
@@ -97,7 +87,7 @@ class TransportationSegment(SupportedFacts):
     arrival_time: LocalTime | None = None
 
 
-class AccommodationBooking(SupportedFacts):
+class AccommodationBooking(Schema):
     name: Text | None = None
     city: Text | None = None
     country: Text | None = None
@@ -119,8 +109,8 @@ class AccommodationBooking(SupportedFacts):
 
 # The detailed model call returns this object. For the hotel example, a checkout
 # date goes into accommodations[0].check_out_date as a Python date.
-class EmailFacts(SupportedFacts):
-    """The model may propose facts and quotes. Python supplies all provenance."""
+class EmailFacts(Schema):
+    """The model returns booking facts. Python attaches the source metadata."""
 
     booking_type: BookingType
     status: BookingStatus
@@ -147,23 +137,12 @@ class EmailFacts(SupportedFacts):
 # The first model response gives extract_email() the flag it uses to choose its next branch.
 class BookingRelevance(Schema):
     has_specific_booking: bool
-    excerpt: Text | None = None
 
 
-# check_evidence() turns a proposed quote into one of these entries with a field
-# path, the source email ID from EmailMetadata, and the result of the quote check.
-class FieldEvidence(Schema):
-    field: str
-    source_email_id: Text
-    excerpt: Text | None = None
-    status: Literal["matched", "not_found", "missing", "unknown_field"]
-
-
-# extract_email() assembles these three pieces. main.py converts this record to JSON.
+# main.py converts this record to JSON.
 class EmailExtraction(Schema):
     metadata: EmailMetadata
     facts: EmailFacts
-    evidence: list[FieldEvidence]
 
 
 class WeekendPlan(str, Enum):

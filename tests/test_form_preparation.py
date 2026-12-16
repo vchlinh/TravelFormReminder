@@ -3,11 +3,11 @@ from datetime import date, datetime, time
 from travel_form.form_preparation import booking_issues, booking_records, format_answers, prepare_form
 from travel_form.schemas import (
     AITTravelForm, AccommodationBooking, BookingStatus, BookingType, EmailExtraction,
-    EmailFacts, EmailMetadata, FieldEvidence, TransportationSegment, TransportMode, WeekendPlan,
+    EmailFacts, EmailMetadata, TransportationSegment, TransportMode, WeekendPlan,
 )
 
 
-def sample(email_id, details=None, status=BookingStatus.CONFIRMED, evidence=None):
+def sample(email_id, details=None, status=BookingStatus.CONFIRMED):
     is_stay = isinstance(details, AccommodationBooking)
     collection = "accommodations" if is_stay else "transportation"
     values = {collection: [details]} if details else {}
@@ -17,13 +17,6 @@ def sample(email_id, details=None, status=BookingStatus.CONFIRMED, evidence=None
             booking_type=BookingType.ACCOMMODATION if is_stay else BookingType.TRANSPORTATION,
             status=status, booking_references=["REFERENCE"], **values,
         ),
-        evidence=[
-            FieldEvidence(
-                field=f"{collection}[0].{field}", source_email_id=email_id,
-                excerpt=quote, status="matched",
-            )
-            for field, quote in (evidence or {}).items()
-        ],
     )
 
 
@@ -36,14 +29,9 @@ def train(**changes):
     return TransportationSegment(**(values | changes))
 
 
-def test_suggestions_use_selected_supported_fields_and_keep_manual_answers_blank():
-    leg = train()
-    ticket = sample("ticket", leg, evidence={
-        key: str(value) for key, value in leg.model_dump(exclude_none=True).items()
-    })
-    stay = sample("stay", AccommodationBooking(name="Example Hotel", city="Vienna"), evidence={
-        "name": "Example Hotel", "city": "Vienna",
-    })
+def test_suggestions_use_selected_fields_and_keep_manual_answers_blank():
+    ticket = sample("ticket", train())
+    stay = sample("stay", AccommodationBooking(name="Example Hotel", city="Vienna"))
     selected = booking_records("ticket", ticket) + booking_records("stay", stay)
     draft, _ = prepare_form(selected, {})
     assert draft.departure_from_budapest == datetime(2026, 9, 12, 10, 5)
@@ -55,14 +43,9 @@ def test_suggestions_use_selected_supported_fields_and_keep_manual_answers_blank
     assert draft.name is draft.companions is draft.weekend_plan is None
 
 
-def test_unsupported_field_and_ambiguous_numeric_date_are_withheld():
-    ticket = sample("ticket", train(), evidence={
-        "departure_city": "Budapest", "arrival_city": "Vienna", "departure_date": "9/12/26",
-        "departure_time": "10:05",
-    })
-    bookings = booking_records("ticket", ticket)
-    draft, notes = prepare_form(bookings, {})
-    assert bookings[0].review_reason("departure_date") == "Ambiguous numeric date"
+def test_missing_fields_stay_blank_and_are_flagged_for_review():
+    ticket = sample("ticket", train(departure_date=None, service_number=None))
+    draft, notes = prepare_form(booking_records("ticket", ticket), {})
     assert draft.departure_from_budapest is None
     assert draft.transportation_numbers is None
     assert notes
@@ -70,7 +53,7 @@ def test_unsupported_field_and_ambiguous_numeric_date_are_withheld():
 
 def test_cancellation_blocks_its_own_details_and_matching_confirmation():
     cancelled = sample("notice", train(), BookingStatus.CANCELLED)
-    confirmed = sample("ticket", train(), evidence={"mode": "train"})
+    confirmed = sample("ticket", train())
     records = booking_records("notice", cancelled) + booking_records("ticket", confirmed)
     issues = booking_issues(records, {"notice": cancelled, "ticket": confirmed})
     draft, notes = prepare_form(records, issues)

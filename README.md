@@ -36,9 +36,11 @@ python -m streamlit run app.py
 Open `http://127.0.0.1:8501` with Ollama running.
 
 1. Select sample emails or upload saved UTF-8 `.txt` emails. Click **Extract bookings**.
+   The progress bar shows the current extraction stage and a timer runs while Ollama works.
    If a file fails, correct it and click again. Successful results stay in the session.
-2. Read the booking cards and expand **Original email and evidence** whenever a
-   detail needs review. Select the legs and stays that belong to one trip.
+2. Read the booking cards and their source email details. Expand **Original
+   email** or follow **Open in Gmail** when available. Select the legs and stays
+   that belong to one trip.
 3. Choose your weekend plans, review the suggestions, and fill in missing answers.
    **Reset suggestions** clears your edits to fields that can be prefilled. Your
    name, weekend choice, companions, additional information, and any description
@@ -67,28 +69,27 @@ file with the same name.
 
 Save private emails under `data/private/` and pass their paths with `--file`.
 Use UTF-8 plain text with one header per line, a blank line, then the body.
-`Email ID` (or `Message-ID`) is required. `From`, `Subject`, and `Received` are optional.
+Include `Email ID`, `Message-ID`, or `Gmail Message ID`. `From`, `Subject`, and
+`Received` are optional. Provide `Gmail Message ID` with the Gmail API message ID
+to show an **Open in Gmail** link for the signed-in Gmail account.
 Use an ISO 8601 timestamp for `Received`, including the time offset if known.
 Keep generated files in the ignored `output/` directory, since JSON can contain
-passenger names, booking references, and excerpts from private emails.
+passenger names, booking references, and source email metadata.
 
 ## How it works
 
-1. `travel_form/extraction.py` reads the saved headers and body. Python retains the
-   original email ID and received timestamp.
+1. `travel_form/extraction.py` reads the saved headers and body. Python attaches
+   the original email ID, subject, sender, received timestamp, and Gmail message ID
+   when available to each email's extraction.
 2. `travel_form/ollama.py` sends the subject and body with a prompt and a Pydantic
    JSON schema. A focused classification call checks for a specific booking.
    Relevant emails then get a separate call to extract details. The client
    validates both responses and reports connection, model, and response errors.
 3. `travel_form/schemas.py` defines booking types and statuses, transportation
-   segments, accommodation bookings, and checked field evidence. Schedule changes
+   segments, and accommodation bookings. Schedule changes
    can retain the original and revised segments. Cancellations can retain the
    affected booking details. References are kept as text, so distinct emails can
    have the same reference.
-4. Python associates evidence with the original email ID and the field path. For
-   example, `transportation[0].departure_date` refers to the first leg. It checks
-   quote presence after folding whitespace. Evidence is marked `matched`,
-   `not_found`, `missing`, or `unknown_field` when it names a field without a populated value.
 
 ### What bookings can tell us
 
@@ -105,10 +106,10 @@ passenger names, booking references, and excerpts from private emails.
 check follows the weekend-plan choice. The AIT form expects the two Budapest
 date/time answers as `MM/DD/YYYY hh:mm AM/PM`. The draft stores Python datetimes.
 `travel_form/form_preparation.py` prepares suggestions from the selected bookings.
-It uses fields with matching evidence, leaves unsupported and ambiguous values
-blank, and withholds details from records with a possible cancellation or
-unresolved schedule change. The app keeps suggestions and manual edits separate
-from the original extraction.
+It uses extracted values, leaves missing answers blank, and withholds details
+from records with conflicts, possible cancellations, or unresolved schedule changes.
+Review suggestions against the source before submitting. The app keeps suggestions
+and manual edits separate from the original extraction.
 
 ## Tests
 
@@ -118,11 +119,8 @@ python -m pytest -q
 RUN_OLLAMA_TESTS=1 python -m pytest -q tests/test_ollama_integration.py
 ```
 
-The default run tests parsing, schemas, provenance, evidence checks, Ollama
-error handling with local mocks, and form preparation. Stage 2 verification passed
-27 tests including the 3 live Ollama checks, a local Streamlit startup check, and a headless widget smoke
-check covering partial failures, edits, reset, and clearing the session. The
-opt-in smoke tests use the installed model
+The default run tests parsing, schemas, source metadata, booking cards, Ollama
+error handling with local mocks, and form preparation. The opt-in smoke tests use the installed model
 for promotion, cancellation, and embedded-instruction examples. The ten sample
 emails are a development dataset. Check accuracy on separate emails before
 drawing conclusions about other providers or formats.
@@ -132,11 +130,9 @@ drawing conclusions about other providers or formats.
 - The development run missed some itinerary legs and lodging details, and misread
   some slash-formatted ticket dates. Verify times, dates, locations, and status
   against the source.
-  Matching quote text confirms presence in the email. It cannot establish that the
-  model interpreted the quote correctly or attached it to the correct fact.
 - Email instructions are treated as untrusted text. Structured output constrains
   the response format and Python assigns provenance. Prompt injection can still
-  affect which values and excerpts the model proposes.
+  affect which values the model proposes.
 - The parser handles plain-text exports in the described layout. HTML, attachments,
   forwarded message parsing, and long messages can require additional handling.
   Transport times are local clock times. A missing timezone or arrival date needs

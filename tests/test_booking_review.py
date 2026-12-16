@@ -1,18 +1,33 @@
 from pathlib import Path
 from runpy import run_path
 
+import pytest
+from streamlit.delta_generator import DeltaGenerator
 from streamlit.testing.v1 import AppTest
 
-from travel_form.schemas import EmailExtraction, WeekendPlan
+from travel_form import ollama, schemas
+from travel_form.schemas import BookingRelevance, EmailExtraction, EmailFacts, WeekendPlan
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_cancelled_accommodation_survives_schema_reload():
+@pytest.mark.parametrize(("serialized", "stale_schema"), [(True, False), (False, False), (True, True)])
+def test_cancelled_accommodation_survives_schema_reload(serialized, stale_schema, monkeypatch):
     # A separate load creates distinct Pydantic classes, like a Streamlit reload.
     previous = run_path(str(ROOT / "travel_form/schemas.py"))
-    saved = previous["EmailExtraction"].model_validate_json("""
+
+    class PreviousMetadata(previous["Schema"]):
+        email_id: str
+        subject: str | None = None
+        sender: str | None = None
+        received: str | None = None
+
+    class PreviousExtraction(previous["EmailExtraction"]):
+        metadata: PreviousMetadata
+        evidence: list[dict[str, str]]
+
+    saved = PreviousExtraction.model_validate_json("""
         {
           "metadata": {"email_id": "sample_009", "subject": "Your reservation has been cancelled"},
           "facts": {
@@ -26,9 +41,19 @@ def test_cancelled_accommodation_survives_schema_reload():
         }
     """)
     assert not isinstance(saved, EmailExtraction)
+    if stale_schema:
+        # A stale schema module supplies a consistent set of booking types to the app.
+        class StaleExtraction(EmailExtraction):
+            metadata: PreviousMetadata
+            evidence: list[dict[str, str]]
+
+        monkeypatch.setattr(schemas, "EmailExtraction", StaleExtraction)
+        monkeypatch.setattr(schemas, "EmailMetadata", PreviousMetadata)
 
     app = AppTest.from_file(str(ROOT / "app.py"))
     original = (ROOT / "data/sample_emails/email_09.txt").read_text(encoding="utf-8")
+    if serialized:
+        saved = saved.model_dump_json()
     app.session_state["emails"] = {"saved": ("email_09.txt", original, saved)}
     app.session_state["edits"] = {
         "name": "Alex",
@@ -46,4 +71,69 @@ def test_cancelled_accommodation_survives_schema_reload():
 
     name, source, serialized = app.session_state["emails"]["saved"]
     assert name == "email_09.txt" and source == original
-    assert EmailExtraction.model_validate_json(serialized).evidence[0].status == "matched"
+    if stale_schema:
+        assert serialized == saved
+        monkeypatch.undo()
+        app.run()
+        assert not app.exception
+        assert app.text_input(key="answer:name").value == "Alex"
+        _, _, serialized = app.session_state["emails"]["saved"]
+    assert EmailExtraction.model_validate_json(serialized).facts.accommodations[0].name == "Central City Hostel"
+    assert not app.get("link_button")
+
+
+def test_booking_card_shows_source_metadata_and_gmail_link():
+    saved = EmailExtraction.model_validate_json("""
+        {
+          "metadata": {
+            "email_id": "saved-1", "subject": "Your reservation", "sender": "hotel@example.com",
+            "received": "2026-12-10T10:30:00+01:00", "gmail_message_id": "18fd3a9ba9c80872"
+          },
+          "facts": {
+            "booking_type": "accommodation", "status": "confirmed",
+            "accommodations": [{"name": "Central City Hostel", "city": "Vienna"}]
+          }
+        }
+    """)
+    app = AppTest.from_file(str(ROOT / "app.py"))
+    app.session_state["emails"] = {"saved": ("saved.txt", "Original booking text", saved.model_dump_json())}
+    app.run()
+
+    assert not app.exception
+    assert {item.value for item in app.text} >= {
+        "Source email · Your reservation", "From · hotel@example.com",
+        "Received · 2026-12-10 10:30:00+01:00", "Gmail message ID · 18fd3a9ba9c80872",
+    }
+    link, = app.get("link_button")
+    assert link.proto.url == "https://mail.google.com/mail/u/0/#all/18fd3a9ba9c80872"
+    assert app.expander[0].label == "Original email"
+    assert app.code[0].value == "Original booking text"
+    assert all("No matching quote" not in item.value for item in app.markdown)
+
+
+def test_progress_updates_before_each_ollama_call(monkeypatch):
+    events = []
+    update_progress = DeltaGenerator.progress
+
+    def track_progress(self, value, text=None):
+        events.append((value, text))
+        return update_progress(self, value, text=text)
+
+    def extract(self, prompt, content, schema):
+        events.append(schema)
+        if schema is BookingRelevance:
+            return BookingRelevance(has_specific_booking=True)
+        return EmailFacts(booking_type=schemas.BookingType.TRANSPORTATION, status=schemas.BookingStatus.CONFIRMED)
+
+    monkeypatch.setattr(DeltaGenerator, "progress", track_progress)
+    monkeypatch.setattr(ollama.OllamaClient, "extract", extract)
+    app = AppTest.from_file(str(ROOT / "app.py")).run()
+    app.multiselect[0].set_value(["email_01.txt"]).run()
+    app.button[0].click().run()
+
+    assert not app.exception
+    assert events == [
+        (0.0, "Email 1 of 1 · Checking for a booking…"), BookingRelevance,
+        (0.5, "Email 1 of 1 · Extracting booking details…"), EmailFacts,
+        (1.0, "1 of 1 emails finished"),
+    ]

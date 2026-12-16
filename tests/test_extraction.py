@@ -6,7 +6,7 @@ from unittest.mock import Mock
 import pytest
 from pydantic import ValidationError
 
-from travel_form.extraction import extract_email, read_email
+from travel_form.extraction import extract_email, parse_email, read_email
 from travel_form.ollama import OllamaClient
 from travel_form.schemas import AITTravelForm, BookingRelevance, EmailFacts, WeekendPlan
 
@@ -42,43 +42,39 @@ def test_form_required_fields_depend_on_weekend_plans():
     assert len(traveling.missing_required_fields()) == 6
 
 
-def test_source_id_and_evidence_statuses(tmp_path):
+def test_source_metadata_comes_from_headers(tmp_path):
     path = tmp_path / "saved.txt"
     path.write_text(
-        "Email ID: original-123\nSubject: Booking Confirmation\n\n"
-        "Property: Riverside Hotel\n\nCity: Bratislava\n",
+        "Email ID: original-123\nSubject: Booking Confirmation\n"
+        "From: reservations@example.com\nReceived: 2026-09-10T10:05:00+02:00\n"
+        "Gmail Message ID: 18fd3a9ba9c80872\n\nProperty: Riverside Hotel\n",
         encoding="utf-8",
     )
     client = Mock(spec=OllamaClient)
     facts = EmailFacts.model_validate_json(json.dumps({
-        "booking_type": "accommodation",
-        "status": "confirmed",
-        "evidence": [{"fields": ["status"], "excerpt": "Booking Confirmation"}],
-        "accommodations": [{
-            "name": "Riverside Hotel",
-            "city": "Bratislava",
-            "country": "Slovakia",
-            "evidence": [
-                {"fields": ["name", "city"], "excerpt": "Riverside Hotel City: Bratislava"},
-                {"fields": ["country"], "excerpt": "Country: Slovakia"},
-                {"fields": ["source_email_id"], "excerpt": "Riverside Hotel"},
-            ],
-        }],
+        "booking_type": "accommodation", "status": "confirmed",
+        "accommodations": [{"name": "Riverside Hotel"}],
     }))
     client.extract.side_effect = [BookingRelevance(has_specific_booking=True), facts]
     result = extract_email(path, client)
-    assert result.metadata.email_id == "original-123"
-    assert result.metadata.received is None
-    assert all(item.source_email_id == "original-123" for item in result.evidence)
-    assert {item.field: item.status for item in result.evidence} == {
-        "booking_type": "missing",
-        "status": "matched",
-        "accommodations[0].name": "matched",
-        "accommodations[0].city": "matched",
-        "accommodations[0].country": "not_found",
-        "accommodations[0].source_email_id": "unknown_field",
+    assert result.metadata.model_dump(mode="json") == {
+        "email_id": "original-123", "subject": "Booking Confirmation",
+        "sender": "reservations@example.com", "received": "2026-09-10T10:05:00+02:00",
+        "gmail_message_id": "18fd3a9ba9c80872",
     }
-    assert "original-123" not in client.extract.call_args.args[1]
+    assert client.extract.call_args.args[1] == (
+        "Subject: Booking Confirmation\n\nBody:\nProperty: Riverside Hotel\n"
+    )
+    assert result.facts.accommodations[0].name == "Riverside Hotel"
+    assert set(result.model_dump()) == {"metadata", "facts"}
+
+
+def test_gmail_id_is_explicit_and_can_identify_a_saved_email():
+    gmail, _ = parse_email("Gmail-Message-ID: 18fd3a9ba9c80872\n\nBooking confirmed")
+    assert gmail.email_id == gmail.gmail_message_id == "18fd3a9ba9c80872"
+    standard, _ = parse_email("Message-ID: <reservation@example.com>\n\nBooking confirmed")
+    assert standard.email_id == "<reservation@example.com>"
+    assert standard.gmail_message_id is None
 
 
 def test_model_cannot_supply_provenance_fields():
@@ -120,13 +116,10 @@ def test_metadata_preserves_offset_and_missing_timezone():
 
 def test_promotions_skip_booking_extraction():
     client = Mock(spec=OllamaClient)
-    client.extract.return_value = BookingRelevance(
-        has_specific_booking=False, excerpt="Low fares from Budapest",
-    )
+    client.extract.return_value = BookingRelevance(has_specific_booking=False)
     result = extract_email(SAMPLES / "email_08.txt", client)
     assert result.facts.booking_type.value == "unrelated"
     assert result.facts.status.value == "not_applicable"
-    assert all(item.status == "matched" for item in result.evidence)
     assert client.extract.call_count == 1
 
 

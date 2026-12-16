@@ -1,8 +1,11 @@
 """Local Streamlit interface for reviewing saved emails and drafting the AIT form."""
 
+from functools import partial
 from hashlib import sha256
+import json
 from pathlib import Path
 import re
+from urllib.parse import quote
 
 import streamlit as st
 
@@ -13,8 +16,8 @@ from travel_form.form_preparation import (
 )
 from travel_form.ollama import OllamaClient, OllamaError
 from travel_form.schemas import (
-    AITTravelForm, AccommodationBooking, BookingStatus, EmailExtraction, TransportationChoice,
-    TransportMode, WeekendPlan,
+    AITTravelForm, AccommodationBooking, BookingStatus, EmailExtraction, EmailMetadata,
+    TransportationChoice, TransportMode, WeekendPlan,
 )
 
 
@@ -60,13 +63,18 @@ def extract_files(samples, uploads):
             key = sha256(content).hexdigest()
             if key not in st.session_state.emails:
                 text = content.decode("utf-8-sig")
-                result = extract_email_text(text, client)
+                progress.progress((index - 1) / total, text=f"Email {index} of {total} · Checking for a booking…")
+                details_started = partial(
+                    progress.progress, (index - 0.5) / total,
+                    text=f"Email {index} of {total} · Extracting booking details…",
+                )
+                with st.spinner("Ollama is running…", show_time=True):
+                    result = extract_email_text(text, client, on_details_started=details_started)
                 st.session_state.emails[key] = (name, text, result.model_dump_json())
         except UnicodeDecodeError:
             failures.append(f"{name} · Save this file as UTF-8 text and try again.")
         except (OSError, ValueError, OllamaError) as error:
             failures.append(f"{name} · {error}")
-        # Ollama gives us a result per email, so count files once each attempt finishes.
         progress.progress(index / total, text=f"{index} of {total} emails finished")
     activity.update(
         label=f"Extraction finished · {len(failures)} of {total} failed" if failures else "Extraction finished",
@@ -79,6 +87,18 @@ def plain_value(value) -> str:
     if isinstance(value, TransportMode):
         return MODE_LABELS[value]
     return "—" if value is None else str(value)
+
+
+def show_source(metadata: EmailMetadata):
+    st.text(f"Source email · {metadata.subject or 'No subject'}")
+    if metadata.sender:
+        st.text(f"From · {metadata.sender}")
+    if metadata.received:
+        st.text(f"Received · {metadata.received.isoformat(sep=' ')}")
+    if gmail_message_id := getattr(metadata, "gmail_message_id", None):
+        st.text(f"Gmail message ID · {gmail_message_id}")
+        message_id = quote(gmail_message_id, safe="")
+        st.link_button("Open in Gmail", f"https://mail.google.com/mail/u/0/#all/{message_id}")
 
 
 def show_booking(booking: Booking, issues: list[str]):
@@ -105,9 +125,9 @@ def show_booking(booking: Booking, issues: list[str]):
                 "operator", "departure_location", "arrival_location", "phone", "email", "guest_count",
             }:
                 continue
-            reason = booking.review_reason(field)
-            line = f"{plain_value(value)} · {reason}" if reason else plain_value(value)
+            line = "— · Missing value" if value is None else plain_value(value)
             st.markdown(f"**{label}** · {literal_markdown(line)}")
+        show_source(booking.extraction.metadata)
         for issue in issues:
             st.warning(literal_markdown(issue))
         if booking.selectable:
@@ -116,13 +136,23 @@ def show_booking(booking: Booking, issues: list[str]):
 
 def show_emails():
     extractions = {}
+    stale_schema = "evidence" in EmailExtraction.model_fields
     for key, (name, original, saved) in st.session_state.emails.items():
-        # Streamlit can retain objects from an older class after reloading the code.
-        # Migrate existing entries to JSON and read them using the current schemas.
-        if not isinstance(saved, str):
-            saved = saved.model_dump_json()
-            st.session_state.emails[key] = (name, original, saved)
-        extractions[key] = EmailExtraction.model_validate_json(saved)
+        # A Streamlit rerun can leave the old schema loaded. Keep the saved data intact
+        # until the current schema can migrate it.
+        serialized = saved if isinstance(saved, str) else saved.model_dump_json()
+        payload = json.loads(serialized)
+        legacy = "evidence" in payload
+        if stale_schema:
+            payload.setdefault("evidence", [])
+        else:
+            payload.pop("evidence", None)
+        if "gmail_message_id" not in EmailMetadata.model_fields:
+            payload["metadata"].pop("gmail_message_id", None)
+        result = EmailExtraction.model_validate_json(json.dumps(payload))
+        extractions[key] = result
+        if not stale_schema and (legacy or not isinstance(saved, str)):
+            st.session_state.emails[key] = (name, original, result.model_dump_json())
     grouped = {key: booking_records(key, result) for key, result in extractions.items()}
     bookings = [booking for group in grouped.values() for booking in group]
     issues = booking_issues(bookings, extractions)
@@ -130,11 +160,10 @@ def show_emails():
     if not extractions:
         st.info("Extract an email to review its bookings here.")
     else:
-        st.write("Select the legs and stays that belong to this trip. A matching quote shows that the text appears in the email. Check that it supports the booking detail.")
+        st.write("Check the extracted details against the source email, then select the legs and stays that belong to this trip.")
     for key, (name, original, _) in st.session_state.emails.items():
         result = extractions[key]
         st.subheader(literal_markdown(name))
-        st.text(result.metadata.subject or "No subject")
         kind = result.facts.booking_type.value.replace("_", " ").capitalize()
         status = result.facts.status.value.replace("_", " ").capitalize()
         st.text(f"{kind} · {status}")
@@ -146,15 +175,11 @@ def show_emails():
             st.warning("The current itinerary is missing. Check the original notice.")
         for booking in grouped[key]:
             show_booking(booking, issues.get(booking.key, []))
-        with st.expander("Original email and evidence"):
+        with st.expander("Original email"):
+            if not grouped[key]:
+                show_source(result.metadata)
             st.text(f"Source email ID · {result.metadata.email_id}")
             st.code(original, language=None, wrap_lines=True)
-            for evidence in result.evidence:
-                st.text(f"{evidence.field} · {evidence.status.replace('_', ' ')}")
-                if evidence.excerpt:
-                    st.text(evidence.excerpt)
-            if not result.evidence:
-                st.text("No supporting quotes were returned.")
 
     selected = [
         booking for booking in bookings

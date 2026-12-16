@@ -44,14 +44,6 @@ def unique_lines(lines: list[str]) -> str | None:
     return "\n".join(dict.fromkeys(lines)) or None
 
 
-def ambiguous_numeric_date(excerpt: str) -> bool:
-    # Slash dates with two plausible orders need human review even when the quote matches.
-    return any(
-        1 <= int(first) <= 12 and 1 <= int(second) <= 12 and int(first) != int(second)
-        for first, second in re.findall(r"\b(\d{1,2})/(\d{1,2})/\d{2,4}\b", excerpt)
-    )
-
-
 @dataclass(frozen=True)
 class Booking:
     source_key: str
@@ -86,27 +78,6 @@ class Booking:
         if self.details.booking_reference:
             return {normalize(self.details.booking_reference)}
         return {normalize(value) for value in self.extraction.facts.booking_references}
-
-    def review_reason(self, field: str) -> str | None:
-        value = getattr(self.details, field)
-        if value is None:
-            return "Missing value"
-        evidence = [
-            quote for quote in self.extraction.evidence
-            if quote.field == f"{self.path}.{field}"
-            and quote.source_email_id == self.extraction.metadata.email_id
-            and quote.status == "matched" and quote.excerpt
-        ]
-        if not evidence:
-            return "No matching quote"
-        if isinstance(value, date) and all(ambiguous_numeric_date(q.excerpt) for q in evidence):
-            return "Ambiguous numeric date"
-        return None
-
-    def supported(self, field: str):
-        if self.review_reason(field) is None:
-            return getattr(self.details, field)
-        return None
 
 
 def booking_records(source_key: str, extraction: EmailExtraction) -> list[Booking]:
@@ -228,7 +199,7 @@ def booking_issues(
 def prepare_form(
     selected: list[Booking], issues: dict[str, list[str]],
 ) -> tuple[AITTravelForm, list[str]]:
-    """Use supported values from explicitly selected, usable bookings."""
+    """Use values from explicitly selected, usable bookings."""
     legs, stays = [], []
     notes = []
     for booking in selected:
@@ -242,21 +213,21 @@ def prepare_form(
         else:
             stays.append(booking)
 
-    legs.sort(key=lambda leg: (leg.supported("departure_date") or date.max, leg.key))
-    stays.sort(key=lambda stay: (stay.supported("check_in_date") or date.max, stay.key))
+    legs.sort(key=lambda leg: (leg.details.departure_date or date.max, leg.key))
+    stays.sort(key=lambda stay: (stay.details.check_in_date or date.max, stay.key))
     city_lines: list[tuple[date, time, str]] = []
     lodging_lines, services = [], []
     modes = []
     departures, returns = [], []
     for leg in legs:
-        origin = leg.supported("departure_city")
-        destination = leg.supported("arrival_city")
-        start = leg.supported("departure_date")
-        end = leg.supported("arrival_date")
-        departure_time = leg.supported("departure_time")
-        arrival_time = leg.supported("arrival_time")
-        number = leg.supported("service_number")
-        mode = leg.supported("mode")
+        origin = leg.details.departure_city
+        destination = leg.details.arrival_city
+        start = leg.details.departure_date
+        end = leg.details.arrival_date
+        departure_time = leg.details.departure_time
+        arrival_time = leg.details.arrival_time
+        number = leg.details.service_number
+        mode = leg.details.mode
         if not (origin and destination and start and end and number and mode):
             notes.append(f"Review incomplete transportation details in {leg.extraction.metadata.email_id}.")
         if start and end and end < start:
@@ -279,9 +250,9 @@ def prepare_form(
             returns.append(datetime.combine(end, arrival_time) if destination and end and arrival_time else None)
 
     for stay in stays:
-        name, city = stay.supported("name"), stay.supported("city")
-        start, end = stay.supported("check_in_date"), stay.supported("check_out_date")
-        address = stay.supported("address")
+        name, city = stay.details.name, stay.details.city
+        start, end = stay.details.check_in_date, stay.details.check_out_date
+        address = stay.details.address
         if not (name and city and address and start and end):
             notes.append(f"Review incomplete accommodation details in {stay.extraction.metadata.email_id}.")
         if start and end and end < start:
@@ -291,7 +262,7 @@ def prepare_form(
             city_lines.append((start, time.max, f"{city} ({start:%m/%d/%Y} - {end:%m/%d/%Y})"))
         if name:
             title = f"{name}, {city}" if city else name
-            details = [address, stay.supported("phone"), stay.supported("email")]
+            details = [address, stay.details.phone, stay.details.email]
             lodging_lines.append(", ".join([title, *(value for value in details if value)]))
 
     def unambiguous(values: list[datetime | None], label: str) -> datetime | None:
