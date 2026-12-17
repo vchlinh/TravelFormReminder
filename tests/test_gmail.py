@@ -172,7 +172,7 @@ def test_find_weekend_travel_filters_dates_and_fills_both_weekend_plans(monkeypa
 def test_partial_scan_keeps_the_draft_and_clears_errors_after_a_successful_retry(monkeypatch):
     client = Mock(spec=gmail.GmailClient)
     client.search_emails.return_value = (["booking", "first", "second", "third"], None)
-    client.read_email.side_effect = lambda key: f"Gmail Message ID: {key}\n\nCandidate {key}"
+    client.read_email.side_effect = lambda key: f"Gmail Message ID: {key}\nSubject: Candidate {key}\n\nCandidate {key}"
     monkeypatch.setattr(gmail, "open_gmail", lambda **kwargs: client)
     facts = EmailFacts.model_validate_json('''{
       "booking_type": "transportation", "status": "confirmed", "transportation": [{
@@ -190,28 +190,104 @@ def test_partial_scan_keeps_the_draft_and_clears_errors_after_a_successful_retry
     app = AppTest.from_file(str(ROOT / "app.py")).run()
     app.date_input[0].set_value(date(2026, 11, 20)).run()
 
-    def scan():
-        next(button for button in app.button if button.label == "Find weekend travel").click().run()
+    def scan(label):
+        button = app.button(key="find_weekend_travel_button")
+        assert button.label == label
+        button.click().run()
         assert not app.exception
 
-    scan()
+    scan("Find weekend travel")
     assert app.text_input(key="answer:departure_from_budapest").value == "11/20/2026 08:15 AM"
     assert not app.error
-    details = next(item for item in app.expander if item.label == "Unchecked Gmail candidates")
-    assert details.text[0].value == "3 × Gemini request failed (503)."
+    details = next(item for item in app.expander if item.label == "Gmail scan outcomes")
+    assert [row.value for row in details.text] == [
+        "Candidate booking\nIn booking review · 1 of 1 bookings overlap this weekend",
+        *[f"Candidate {name}\nExtraction failed · Gemini request failed (503)."
+          for name in ("first", "second", "third")],
+    ]
     assert any("1 of 4 candidates checked" in item.value for item in app.markdown)
+    assert any("Click Retry to try again" in item.value for item in app.warning)
 
-    app.date_input[0].set_value(date(2026, 11, 27)).run()
-    assert not app.error
-    assert all(item.label != "Unchecked Gmail candidates" for item in app.expander)
-    app.date_input[0].set_value(date(2026, 11, 20)).run()
-    scan()
+    scan("Retry")
+    assert app.button(key="find_weekend_travel_button").label == "Find weekend travel"
     assert any("Scan complete · 4 candidates checked" in item.value for item in app.markdown)
     assert app.text_input(key="answer:departure_from_budapest").value == "11/20/2026 08:15 AM"
     assert not app.error
-    assert all(item.label != "Unchecked Gmail candidates" for item in app.expander)
+    details = next(item for item in app.expander if item.label == "Gmail scan outcomes")
+    assert all("503" not in row.value for row in details.text)
+    assert details.text[1].value == "Candidate first\nClassified as unrelated"
     assert client.read_email.call_count == 4
     assert model.call_count == 8
+    app.date_input[0].set_value(date(2026, 11, 27)).run()
+    assert not app.error
+    assert all(item.label != "Gmail scan outcomes" for item in app.expander)
+
+
+def test_gmail_scan_outcomes_explain_which_emails_reached_booking_review(monkeypatch):
+    client = Mock(spec=gmail.GmailClient)
+    subjects = {
+        "hotel": "Hotel confirmation",
+        "flixbus": "FlixBus confirmation",
+        "undated": "Undated ticket",
+        "empty": "Reservation details are missing",
+        "promotion": "Sale on tickets",
+    }
+    client.search_emails.return_value = ([*subjects, "unreadable", "attachment"], None)
+    attachment_reader = gmail.GmailClient(Mock())
+    attachment_reader.messages.get.return_value.execute.return_value = {
+        "id": "attachment",
+        "payload": {
+            "headers": [{"name": "Subject", "value": "Ticket attached as PDF"}],
+            "mimeType": "application/pdf",
+            "filename": "ticket.pdf",
+        },
+    }
+
+    def read_email(key):
+        if key == "unreadable":
+            raise gmail.GmailError("Gmail request failed (HTTP 403).")
+        if key == "attachment":
+            return attachment_reader.read_email(key)
+        return f"Gmail Message ID: {key}\nSubject: {subjects[key]}\n\nCandidate {key}"
+
+    def extract(self, prompt, content, schema):
+        key = content.split("Candidate ", 1)[-1]
+        if schema is BookingRelevance:
+            return BookingRelevance(has_specific_booking=key != "promotion")
+        if key == "hotel":
+            facts = '{"booking_type":"accommodation","status":"confirmed","accommodations":' \
+                    '[{"name":"Vienna Example Hotel","check_in_date":"2026-11-20"}]}'
+        elif key == "flixbus":
+            facts = '{"booking_type":"transportation","status":"confirmed","transportation":' \
+                    '[{"mode":"bus","departure_date":"2026-11-26"}]}'
+        elif key == "undated":
+            facts = '{"booking_type":"transportation","status":"confirmed","transportation":[{"mode":"bus"}]}'
+        else:
+            facts = '{"booking_type":"transportation","status":"confirmed"}'
+        return EmailFacts.model_validate_json(facts)
+
+    client.read_email.side_effect = read_email
+    monkeypatch.setattr(gmail, "open_gmail", lambda **kwargs: client)
+    monkeypatch.setattr(GeminiClient, "__init__", lambda self, **kwargs: None)
+    monkeypatch.setattr(GeminiClient, "extract", extract)
+    app = AppTest.from_file(str(ROOT / "app.py")).run()
+    app.date_input[0].set_value(date(2026, 11, 20)).run()
+    next(button for button in app.button if button.label == "Find weekend travel").click().run()
+
+    assert not app.exception
+    details = next(item for item in app.sidebar.expander if item.label == "Gmail scan outcomes")
+    assert [row.value for row in details.text] == [
+        "Hotel confirmation\nIn booking review · 1 of 1 bookings overlap this weekend",
+        "FlixBus confirmation\nTravel dates outside the selected weekend",
+        "Undated ticket\nNo travel dates extracted",
+        "Reservation details are missing\nNo transport or accommodation details extracted",
+        "Sale on tickets\nClassified as unrelated",
+        "Candidate 6 (subject unavailable)\nGmail read failed · Gmail request failed (HTTP 403).",
+        "Ticket attached as PDF\nGmail read failed · This message has no readable body. Separate attachments are skipped.",
+    ]
+    assert app.text_area(key="answer:accommodations").value == "Vienna Example Hotel"
+    assert len(app.checkbox) == 1
+    assert client.read_email.call_count == 7
 
 
 def test_weekend_scan_pauses_for_gemini_quota_and_resumes_in_batches(monkeypatch):
@@ -237,6 +313,8 @@ def test_weekend_scan_pauses_for_gemini_quota_and_resumes_in_batches(monkeypatch
     assert app.radio(key="answer:weekend_plan").value is None
     assert any("Gemini quota reached" in item.value for item in app.error)
     assert any("Resume with candidates 1–5 of 6" in item.value for item in app.markdown)
+    details = next(item for item in app.expander if item.label == "Gmail scan outcomes")
+    assert sum(row.value.endswith("Pending check") for row in details.text) == 5
 
     click("Continue weekend scan")
     assert client.read_email.call_count == 6

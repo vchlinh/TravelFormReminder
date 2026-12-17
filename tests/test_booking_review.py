@@ -131,18 +131,20 @@ def test_selecting_a_booking_fills_the_editable_travel_draft():
     app.run()
     assert app.text_input(key="answer:name").value == "Linh Vu"
     assert app.radio(key="answer:weekend_plan").value is None
-    assert not app.get("html")
+    assert all(item.value != "Form updated" for item in app.success)
 
     def fields_with_required_labels():
-        elements = list(app)
         return {
-            widget.key for label, widget in zip(elements, elements[1:])
-            if label.type == "html" and label.proto.body == '<small style="color:#b63832">Required</small>'
+            widget.key for widget in [*app.text_input, *app.text_area, *app.radio, *app.multiselect]
+            if widget.label.endswith(" :small[:red[Required]]")
         }
 
+    assert not fields_with_required_labels()
     app.date_input[0].set_value(date(2026, 10, 23)).run()
 
     assert not app.exception
+    assert [item.value for item in app.success].count("Form updated") == 1
+    assert all("Review incomplete transportation details" not in text.value for text in app.warning)
     assert app.radio(key="answer:weekend_plan").value is WeekendPlan.TRAVELING
     assert app.text_input(key="answer:departure_from_budapest").value == "10/25/2026 05:55 AM"
     assert app.text_area(key="answer:transportation_numbers").value == "Budapest - Venice · FR 629"
@@ -162,7 +164,7 @@ def test_selecting_a_booking_fills_the_editable_travel_draft():
     app.radio(key="answer:weekend_plan").set_value(WeekendPlan.STAYING).run()
     assert app.radio(key="answer:weekend_plan").value is WeekendPlan.STAYING
     assert not app.text_area
-    assert not app.get("html")
+    assert not fields_with_required_labels()
     assert app.get("download_button")
 
 
@@ -182,7 +184,7 @@ def test_manually_started_form_has_no_required_labels():
     assert all(button.label != "Reset suggestions" for button in app.button)
 
     app.radio(key="answer:weekend_plan").set_value(WeekendPlan.TRAVELING).run()
-    assert not app.get("html")
+    assert all(":red[Required]" not in widget.label for widget in [*app.text_input, *app.text_area, *app.multiselect])
     assert not app.get("download_button")
     assert all("Required answers to complete" not in item.value for item in app.info)
 

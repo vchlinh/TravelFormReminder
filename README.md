@@ -37,9 +37,10 @@ subjects and bodies to Google Gemini.
    default and you can deselect any you do not want in the draft.
 3. Check the centered form preview and confirm your weekend plans.
    The name defaults to Linh Vu and can be edited.
-   After prefilling, a small red **Required** label appears above each missing
-   required answer. A selected booking can suggest the
-   sender's display name as a companion. This applies to common personal email
+   After prefilling, the form shows a green **Form updated** box and adds a small red
+   **Required** label next to each question that still needs an answer.
+   A selected booking can suggest the sender's display name as a companion.
+   This applies to common personal email
    providers and school or work addresses that match the sender's name. You can
    edit or remove the suggestion.
 4. Choose **Download answers** once the required answers are complete, or turn
@@ -71,8 +72,11 @@ can lose them, so download the answers before leaving if you want to keep them.
    Batches of up to five candidates advance automatically, with Gemini requests
    spaced six seconds apart. If Gemini reports a quota limit, wait for it to
    reset, then use **Continue weekend scan**. Successes are reused within the session.
-   If only some candidates could be checked, review the available bookings and
-   expand **Unchecked Gmail candidates** for details.
+   If some candidates could not be checked, the scan button becomes
+   **Retry**. Expand **Gmail scan outcomes** for each
+   candidate's result. It shows read and extraction errors, unrelated emails,
+   and bookings excluded by their travel
+   dates. It covers the candidates Gmail returned for the scan's receipt window.
 4. Review the matching bookings under **Source Email 1**, **Source Email 2**, and so on.
    Each section shows the subject and a short booking summary, with one **Original email**
    toggle for the full text.

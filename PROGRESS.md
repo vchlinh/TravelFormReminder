@@ -102,7 +102,8 @@ remain open. See [Connect Gmail](README.md#connect-gmail) for Google Cloud setup
   Friday through Sunday. The form preview on the right prefills from matches or
   suggests staying in Budapest after a successful scan with no matching travel.
   The preview has a border. After prefilling, a small red **Required** label
-  appears above each empty required field and clears when the answer is filled.
+  appears next to the question for each empty required field and clears when
+  the answer is filled.
   Selected bookings suggest the sender's display name as an editable companion
   for common personal providers or for school and work addresses that match the
   sender's name. School and work addresses can have numeric suffixes. The mocked
@@ -166,3 +167,25 @@ remain open. See [Connect Gmail](README.md#connect-gmail) for Google Cloud setup
 - **35 tests passed.** Headless Streamlit checks verified the sidebar controls
   and centered form configuration. The Chrome connection blocked browser
   verification.
+
+## Gmail scan outcomes
+
+- The sidebar shows one outcome per Gmail candidate, including pending checks,
+  read and extraction errors, unrelated emails, and results withheld by date
+  filtering. Subjects come from the existing Gmail reads when available.
+- **36 tests passed.** Mocked scans covered an accommodation shown alongside an
+  out-of-weekend FlixBus ticket, Gmail and Gemini failures, an attachment-only
+  email, and per-email outcomes after a retry or quota pause.
+
+## Gmail retry button
+
+- After a scan finishes with unchecked candidates, **Find weekend travel**
+  becomes **Retry**. A successful retry restores the original
+  label.
+
+## Form update feedback
+
+- The prefilled form displays **Form updated** in a green box and places **Required** inline
+  with each unanswered required question. Other booking warnings stay visible.
+- **36 tests passed.** Headless checks covered the status and inline labels as
+  well as the Gmail retry button before and after a successful retry.

@@ -29,6 +29,10 @@ TOKEN_FILE = ROOT / "token.json"
 class GmailError(RuntimeError):
     """Gmail authorization or retrieval could not be completed."""
 
+    def __init__(self, message: str, *, subject: str | None = None):
+        super().__init__(message)
+        self.subject = subject
+
 
 def open_gmail(*, authorize: bool = False):
     """Reuse a saved read-only token. Open the consent screen only on request."""
@@ -141,7 +145,8 @@ class GmailClient:
         source = message_metadata(message)
         body = message_text(message["payload"])
         if not body.strip():
-            raise GmailError("This message has no readable body. Separate attachments are skipped.")
+            raise GmailError("This message has no readable body. Separate attachments are skipped.",
+                             subject=source.subject)
 
         lines = [f"Gmail Message ID: {source.gmail_message_id}"]
         if source.subject:
