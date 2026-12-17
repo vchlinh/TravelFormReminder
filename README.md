@@ -69,8 +69,9 @@ can lose them, so download the answers before leaving if you want to keep them.
    Batches of up to five candidates advance automatically, with Gemini requests
    spaced six seconds apart. If Gemini reports a quota limit, wait for it to
    reset, then use **Continue weekend scan**. Successes are reused within the session.
-4. Review the matching booking cards. Each source email has one **Original email**
-   toggle, even when it contains several bookings. Gmail headings use the email subject.
+4. Review the matching bookings under **Source Email 1**, **Source Email 2**, and so on.
+   Each section shows the subject and a short booking summary, with one **Original email**
+   toggle for the full text.
 
 `credentials.json` and `token.json` are ignored by Git. The app creates and
 refreshes `token.json` locally with owner-only permissions on Unix. **Clear session**

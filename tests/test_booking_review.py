@@ -94,7 +94,8 @@ def test_booking_card_shows_source_metadata_without_gmail_ids_or_links():
           },
           "facts": {
             "booking_type": "accommodation", "status": "confirmed",
-            "accommodations": [{"name": "Central City Hostel", "city": "Vienna"}]
+            "accommodations": [{"name": "Central City Hostel", "city": "Vienna", "address": "7 Example Street",
+                                "check_in_date": "2026-12-10"}]
           }
         }
     """)
@@ -105,13 +106,15 @@ def test_booking_card_shows_source_metadata_without_gmail_ids_or_links():
 
     assert not app.exception
     assert {item.value for item in app.text} >= {
-        "Source email · Your reservation", "From · hotel@example.com",
+        "Subject · Your reservation", "From · hotel@example.com",
         "Received · 2026-12-10 10:30:00+01:00",
     }
     assert not app.get("link_button")
-    assert any(heading.value == "Your reservation" for heading in app.subheader)
+    assert any(heading.value == "Source Email 1" for heading in app.subheader)
     assert sum(expander.label == "Original email" for expander in app.expander) == 1
     assert app.code[0].value == "Subject: Your reservation\n\nOriginal booking text"
+    assert any("Check-in" in item.value and "2026-12-10" in item.value for item in app.markdown)
+    assert all("7 Example Street" not in item.value for item in app.markdown)
     assert all("No matching quote" not in item.value for item in app.markdown)
 
 

@@ -103,7 +103,8 @@ def test_gmail_scan_follows_pages_and_fills_the_draft(monkeypatch, tmp_path):
     assert any("Budapest 08:15" in block.value for block in app.code)
     assert all("Batch finished" not in item.value for item in app.success)
     assert "Budapest 08:15" in model.call_args.args[1]
-    assert any(heading.value == "Rail booking second" for heading in app.subheader)
+    assert any(heading.value == "Source Email 1" for heading in app.subheader)
+    assert any(item.value == "Subject · Rail booking second" for item in app.text)
     assert all("Gmail Message ID:" not in block.value for block in app.code)
     assert app.checkbox[0].value
     assert not app.exception

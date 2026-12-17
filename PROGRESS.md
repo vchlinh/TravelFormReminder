@@ -32,8 +32,9 @@ testing has started. Full browser verification remains open.
   provider from local Ollama to Gemini.
 - Select sample emails or upload text files. Review each booking and its source,
   then select the legs and stays that belong to your trip.
-- Booking cards show the source subject, sender, and received timestamp. Stage 3
-  uses the subject for Gmail headings. Each source email has one original-text toggle.
+- Stage 3 groups bookings under numbered source emails. Each section shows the
+  subject, sender, received timestamp, a short itinerary summary, and one
+  original-text toggle.
 - Select bookings to open and prefill the editable travel draft, then copy or
   download the completed form. Partial bookings retain their known details.
   Cancelled or conflicting bookings stay out of suggestions. Review the details

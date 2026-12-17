@@ -27,18 +27,6 @@ GMAIL_START = date(2026, 9, 1)
 GMAIL_BATCH_SIZE = 5
 BUDAPEST = ZoneInfo("Europe/Budapest")
 BOOKING_QUERY = '{"booking confirmation" "reservation confirmation" itinerary "e-ticket" ticket cancellation "schedule change"}'
-LEG_FIELDS = {
-    "departure_city": "Departure city", "departure_location": "Departure station or airport",
-    "departure_date": "Departure date", "departure_time": "Departure time",
-    "arrival_city": "Arrival city", "arrival_location": "Arrival station or airport",
-    "arrival_date": "Arrival date", "arrival_time": "Arrival time",
-    "mode": "Transportation", "operator": "Operator", "service_number": "Service number",
-}
-STAY_FIELDS = {
-    "name": "Property", "city": "City", "country": "Country", "address": "Address",
-    "check_in_date": "Check-in date", "check_out_date": "Check-out date",
-    "phone": "Phone", "email": "Email", "guest_count": "Guests",
-}
 
 
 def literal_markdown(text: str) -> str:
@@ -202,14 +190,8 @@ def show_gmail(selected_date):
             st.button("Continue weekend scan", on_click=state.update, args=({"resume_gmail_scan": True},))
 
 
-def plain_value(value) -> str:
-    if isinstance(value, TransportMode):
-        return MODE_LABELS[value]
-    return "—" if value is None else str(value)
-
-
-def show_source(metadata: EmailMetadata):
-    st.text(f"Source email · {metadata.subject or 'No subject'}")
+def show_source(metadata: EmailMetadata, fallback: str):
+    st.text(f"Subject · {metadata.subject or fallback}")
     if metadata.sender:
         st.text(f"From · {metadata.sender}")
     if metadata.received:
@@ -219,11 +201,15 @@ def show_source(metadata: EmailMetadata):
 def show_booking(booking: Booking, issues: list[str], weekend_start: date | None = None):
     details = booking.details
     if isinstance(details, AccommodationBooking):
-        title = details.name or details.city or "Accommodation"
-        fields = STAY_FIELDS
+        title = " · ".join(part for part in (details.name, details.city) if part) or "Accommodation"
+        rows = [("Check-in", (details.check_in_date,)), ("Check-out", (details.check_out_date,))]
     else:
         title = f"{details.departure_city or 'Unknown'} → {details.arrival_city or 'Unknown'}"
-        fields = LEG_FIELDS
+        rows = [
+            ("Departure", (details.departure_date, details.departure_time)),
+            ("Arrival", (details.arrival_date, details.arrival_time)),
+            ("Service", (MODE_LABELS.get(details.mode), details.service_number)),
+        ]
     with st.container(border=True):
         st.markdown(f"**{literal_markdown(title)}**")
         email_status = booking.extraction.facts.status
@@ -231,18 +217,12 @@ def show_booking(booking: Booking, issues: list[str], weekend_start: date | None
         status = state.value.replace("_", " ").capitalize()
         if getattr(details, "itinerary_version", None):
             status += f" · {details.itinerary_version.capitalize()} itinerary"
-        if details.booking_reference:
-            status += f" · Reference {details.booking_reference}"
         st.markdown(literal_markdown(status))
-        for field, label in fields.items():
-            value = getattr(details, field)
-            if value is None and field in {
-                "operator", "departure_location", "arrival_location", "phone", "email", "guest_count",
-            }:
-                continue
-            line = "— · Missing value" if value is None else plain_value(value)
-            st.markdown(f"**{label}** · {literal_markdown(line)}")
-        show_source(booking.extraction.metadata)
+        for label, values in rows:
+            line = " · ".join(value.strftime("%H:%M") if isinstance(value, time) else str(value)
+                              for value in values if value is not None)
+            if line:
+                st.markdown(f"**{label}** · {literal_markdown(line)}")
         for issue in issues:
             st.warning(literal_markdown(issue))
         if booking.selectable and weekend_start is not None:
@@ -303,21 +283,16 @@ def show_emails(selected_date=None, weekend_start=None):
         st.info("Extract emails to review the bookings here.")
     elif not bookings and weekend_start:
         st.info("No dated bookings found for this weekend.")
-    else:
-        st.write("Check the details against the source email, then select the legs and stays to fill your travel draft.")
-    for key, (name, original, _) in st.session_state.emails.items():
-        if weekend_start and not grouped[key]:
-            continue
+    visible_emails = [(key, entry) for key, entry in st.session_state.emails.items() if not weekend_start or grouped[key]]
+    for index, (key, (name, original, _)) in enumerate(visible_emails, start=1):
         result = extractions[key]
         metadata = result.metadata
         from_gmail = bool(getattr(metadata, "gmail_message_id", None))
-        heading = (metadata.subject or "Gmail email") if from_gmail else name
-        st.subheader(literal_markdown(heading))
-        kind = result.facts.booking_type.value.replace("_", " ").capitalize()
-        status = result.facts.status.value.replace("_", " ").capitalize()
-        st.text(f"{kind} · {status}")
-        if result.facts.booking_references:
-            st.text(f"References · {', '.join(result.facts.booking_references)}")
+        st.subheader(f"Source Email {index}")
+        show_source(metadata, "No subject" if from_gmail else name)
+        if not grouped[key]:
+            status = result.facts.status.value.replace("_", " ").capitalize()
+            st.text(status)
         if result.facts.status == BookingStatus.SCHEDULE_CHANGED and not any(
             booking.selectable for booking in grouped[key]
         ):
@@ -325,8 +300,6 @@ def show_emails(selected_date=None, weekend_start=None):
         for booking in grouped[key]:
             show_booking(booking, issues.get(booking.key, []), weekend_start)
         with st.expander("Original email"):
-            if not grouped[key]:
-                show_source(metadata)
             if from_gmail:
                 headers, separator, body = original.replace("\r\n", "\n").partition("\n\n")
                 headers = "\n".join(line for line in headers.splitlines() if line.partition(":")[0].lower() not in {
