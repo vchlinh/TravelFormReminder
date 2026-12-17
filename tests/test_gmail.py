@@ -89,8 +89,8 @@ def test_gmail_scan_follows_pages_and_fills_the_draft(monkeypatch, tmp_path):
     monkeypatch.setattr(GeminiClient, "extract", lambda self, *args: model(*args))
     app = AppTest.from_file(str(ROOT / "app.py")).run()
     messages.list.assert_not_called()
-    assert any(heading.value == "Add from Gmail" for heading in app.subheader)
-    assert all(expander.label != "Add from Gmail" for expander in app.expander)
+    assert all(heading.value != "Add emails" for heading in app.header)
+    assert all(heading.value != "Add from Gmail" for heading in app.subheader)
     assert any(button.label == "Reconnect Gmail" for button in app.button)
     assert all(field.label != "Gmail search" for field in app.text_input)
     app.date_input[0].set_value(date(2026, 12, 19)).run()
@@ -160,10 +160,58 @@ def test_find_weekend_travel_filters_dates_and_fills_both_weekend_plans(monkeypa
 
     app.date_input[0].set_value(date(2026, 11, 27)).run()
     assert app.radio(key="answer:weekend_plan").value is None
+    assert not app.get("html")
     find_button().click().run()
     assert not app.exception
     assert app.radio(key="answer:weekend_plan").value is WeekendPlan.STAYING
+    assert app.text_input(key="answer:name").value == "Linh Vu"
+    assert not app.get("html")
     assert not app.checkbox
+
+
+def test_partial_scan_keeps_the_draft_and_clears_errors_after_a_successful_retry(monkeypatch):
+    client = Mock(spec=gmail.GmailClient)
+    client.search_emails.return_value = (["booking", "first", "second", "third"], None)
+    client.read_email.side_effect = lambda key: f"Gmail Message ID: {key}\n\nCandidate {key}"
+    monkeypatch.setattr(gmail, "open_gmail", lambda **kwargs: client)
+    facts = EmailFacts.model_validate_json('''{
+      "booking_type": "transportation", "status": "confirmed", "transportation": [{
+        "departure_city": "Budapest", "arrival_city": "Vienna", "departure_date": "2026-11-20",
+        "departure_time": "08:15", "mode": "train", "service_number": "RJ 20"
+      }]
+    }''')
+    model = Mock(side_effect=[
+        BookingRelevance(has_specific_booking=True), facts,
+        *[ValueError("Gemini request failed (503).") for _ in range(3)],
+        *[BookingRelevance(has_specific_booking=False) for _ in range(3)],
+    ])
+    monkeypatch.setattr(GeminiClient, "__init__", lambda self, **kwargs: None)
+    monkeypatch.setattr(GeminiClient, "extract", lambda self, *args: model(*args))
+    app = AppTest.from_file(str(ROOT / "app.py")).run()
+    app.date_input[0].set_value(date(2026, 11, 20)).run()
+
+    def scan():
+        next(button for button in app.button if button.label == "Find weekend travel").click().run()
+        assert not app.exception
+
+    scan()
+    assert app.text_input(key="answer:departure_from_budapest").value == "11/20/2026 08:15 AM"
+    assert not app.error
+    details = next(item for item in app.expander if item.label == "Unchecked Gmail candidates")
+    assert details.text[0].value == "3 × Gemini request failed (503)."
+    assert any("1 of 4 candidates checked" in item.value for item in app.markdown)
+
+    app.date_input[0].set_value(date(2026, 11, 27)).run()
+    assert not app.error
+    assert all(item.label != "Unchecked Gmail candidates" for item in app.expander)
+    app.date_input[0].set_value(date(2026, 11, 20)).run()
+    scan()
+    assert any("Scan complete · 4 candidates checked" in item.value for item in app.markdown)
+    assert app.text_input(key="answer:departure_from_budapest").value == "11/20/2026 08:15 AM"
+    assert not app.error
+    assert all(item.label != "Unchecked Gmail candidates" for item in app.expander)
+    assert client.read_email.call_count == 4
+    assert model.call_count == 8
 
 
 def test_weekend_scan_pauses_for_gemini_quota_and_resumes_in_batches(monkeypatch):

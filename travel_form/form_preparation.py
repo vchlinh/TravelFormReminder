@@ -328,7 +328,7 @@ def parse_datetime(value: str) -> datetime:
     return datetime.strptime(value.upper(), DATE_TIME_FORMAT)
 
 
-def format_answers(form: AITTravelForm) -> str:
+def format_answers(form: AITTravelForm, *, include_questions: bool = True) -> str:
     fields = list(QUESTIONS) if form.weekend_plan == WeekendPlan.TRAVELING else list(QUESTIONS)[:2]
     answers = []
     for field in fields:
@@ -344,5 +344,5 @@ def format_answers(form: AITTravelForm) -> str:
                 for choice in value
             )
         if value:
-            answers.append(f"{QUESTIONS[field]}\n{value}")
+            answers.append(f"{QUESTIONS[field]}\n{value}" if include_questions else value)
     return "\n\n".join(answers) + "\n"

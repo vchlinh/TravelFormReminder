@@ -101,7 +101,8 @@ remain open. See [Connect Gmail](README.md#connect-gmail) for Google Cloud setup
   date through that date in Budapest time, then extracts candidates and keeps bookings that overlap
   Friday through Sunday. The form preview on the right prefills from matches or
   suggests staying in Budapest after a successful scan with no matching travel.
-  The preview has a border and highlights each empty required field in place.
+  The preview has a border. After prefilling, a small red **Required** label
+  appears above each empty required field and clears when the answer is filled.
   Selected bookings suggest the sender's display name as an editable companion
   for common personal providers or for school and work addresses that match the
   sender's name. School and work addresses can have numeric suffixes. The mocked
@@ -132,3 +133,27 @@ remain open. See [Connect Gmail](README.md#connect-gmail) for Google Cloud setup
   tests and benchmark results above document the prior implementation.
 - **34 tests passed.** CLI smoke checks verified single-email and batch JSON
   output with mocked Gemini responses.
+
+## Required labels in the form preview
+
+- **34 tests passed.** Headless Streamlit checks verified that required labels
+  appear above empty answers after booking or Gmail prefilling and disappear as
+  answers are filled. Blank and manually started drafts have no required labels.
+
+## Partial extraction status
+
+- Successful results remain available when individual emails fail. A partial
+  run shows a warning with collapsible details tied to that scan or file
+  extraction. Changing the selected date clears the old status.
+- **35 tests passed.** A mocked Gmail scan with one usable booking and three
+  Gemini 503 errors kept the draft available. A successful retry cleared the
+  warning and reused the saved booking.
+
+## Form defaults and copyable answers
+
+- The editable name defaults to Linh Vu. The form's copyable text is hidden
+  until **Show copyable answers** is turned on below the download button.
+  The toggle displays the answer values in form order. Downloads include
+  the question headings.
+- **35 tests passed.** Streamlit checks verified the default name, an edited
+  name in the copied text, and the toggle's position and behavior.

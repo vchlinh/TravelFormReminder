@@ -36,13 +36,16 @@ subjects and bodies to Google Gemini.
    see the source text. Matching bookings are selected by
    default and you can deselect any you do not want in the draft.
 3. Check the prefilled form preview on the right and confirm your weekend plans.
-   Empty required fields are outlined in red. A selected booking can suggest the
+   The name defaults to Linh Vu and can be edited.
+   After prefilling, a small red **Required** label appears above each missing
+   required answer. A selected booking can suggest the
    sender's display name as a companion. This applies to common personal email
    providers and school or work addresses that match the sender's name. You can
    edit or remove the suggestion.
-4. Once the visible required answers are complete, copy the text from the preview
-   or choose **Download answers**. **Clear session** clears the current session's
-   selections, uploads, results, and edits.
+4. Choose **Download answers** once the required answers are complete, or turn
+   on **Show copyable answers** to reveal only the answer values in form order.
+   **Clear session** clears the current session's selections, uploads, results,
+   and edits.
 
 The app keeps uploaded text and drafts in server memory for the current browser
 session. Edits survive normal Streamlit reruns. Reloading or closing the session
@@ -56,8 +59,8 @@ can lose them, so download the answers before leaving if you want to keep them.
    Use the `https://www.googleapis.com/auth/gmail.readonly` scope.
 2. Save the downloaded client as `credentials.json` in the project root and
    reinstall `requirements.txt` if you upgraded from Stage 2. Run Streamlit on
-   the same computer as your browser. In **Add from Gmail**, click **Connect
-   Gmail**, and approve read-only access in the browser.
+   the same computer as your browser. Click **Connect Gmail** and approve
+   read-only access in the browser.
 3. Choose a date, then click **Find weekend
    travel**. The app reads matching Gmail candidates received from two weeks
    before the chosen date through that date, using Budapest time. For
@@ -68,6 +71,8 @@ can lose them, so download the answers before leaving if you want to keep them.
    Batches of up to five candidates advance automatically, with Gemini requests
    spaced six seconds apart. If Gemini reports a quota limit, wait for it to
    reset, then use **Continue weekend scan**. Successes are reused within the session.
+   If only some candidates could be checked, review the available bookings and
+   expand **Unchecked Gmail candidates** for details.
 4. Review the matching bookings under **Source Email 1**, **Source Email 2**, and so on.
    Each section shows the subject and a short booking summary, with one **Original email**
    toggle for the full text.

@@ -129,7 +129,16 @@ def test_selecting_a_booking_fills_the_editable_travel_draft():
     app = AppTest.from_file(str(ROOT / "app.py"))
     app.session_state["emails"] = {"sample": ("sample.txt", "Flight to Venice", saved.model_dump_json())}
     app.run()
+    assert app.text_input(key="answer:name").value == "Linh Vu"
     assert app.radio(key="answer:weekend_plan").value is None
+    assert not app.get("html")
+
+    def fields_with_required_labels():
+        elements = list(app)
+        return {
+            widget.key for label, widget in zip(elements, elements[1:])
+            if label.type == "html" and label.proto.body == '<small style="color:#b63832">Required</small>'
+        }
 
     app.date_input[0].set_value(date(2026, 10, 23)).run()
 
@@ -139,33 +148,51 @@ def test_selecting_a_booking_fills_the_editable_travel_draft():
     assert app.text_area(key="answer:transportation_numbers").value == "Budapest - Venice · FR 629"
     assert not app.text_input(key="answer:return_to_budapest").value
     assert app.text_area(key="answer:companions").value == "Alex Kim"
+    assert fields_with_required_labels() == {
+        "answer:accommodations", "answer:return_to_budapest",
+    }
+
+    app.text_input(key="answer:name").set_value("Alex").run()
+    app.text_input(key="answer:return_to_budapest").set_value("10/25/2026 09:00 AM").run()
+    assert fields_with_required_labels() == {"answer:accommodations"}
+
     app.text_area(key="answer:companions").set_value("Sam Lee").run()
     assert app.text_area(key="answer:companions").value == "Sam Lee"
 
     app.radio(key="answer:weekend_plan").set_value(WeekendPlan.STAYING).run()
     assert app.radio(key="answer:weekend_plan").value is WeekendPlan.STAYING
     assert not app.text_area
+    assert not app.get("html")
+    assert app.get("download_button")
 
 
-def test_form_highlights_only_empty_required_fields():
+def test_manually_started_form_has_no_required_labels():
     app = AppTest.from_file(str(ROOT / "app.py")).run()
+    assert app.text_input(key="answer:name").value == "Linh Vu"
+    assert not app.toggle(key="show_copyable_answers").value
+    assert not app.code
     assert any(box.proto.id.endswith("-ait-form-preview") and box.proto.flex_container.border
                for box in app.get("flex_container"))
     assert all(button.label != "Reset suggestions" for button in app.button)
 
     app.radio(key="answer:weekend_plan").set_value(WeekendPlan.TRAVELING).run()
-    highlight, = app.get("html")
-    assert ".st-key-answer-field-name" in highlight.proto.body
-    assert ".st-key-answer-field-transportation_numbers" in highlight.proto.body
-    assert ".st-key-answer-field-companions" not in highlight.proto.body
+    assert not app.get("html")
+    assert not app.get("download_button")
     assert all("Required answers to complete" not in item.value for item in app.info)
 
     app.text_input(key="answer:name").set_value("Alex").run()
-    highlight, = app.get("html")
-    assert ".st-key-answer-field-name" not in highlight.proto.body
     app.radio(key="answer:weekend_plan").set_value(WeekendPlan.STAYING).run()
     assert not app.get("html")
     assert app.get("download_button")
+    assert not app.code
+    elements = list(app)
+    assert next(i for i, element in enumerate(elements) if element.type == "download_button") < elements.index(
+        app.toggle(key="show_copyable_answers")
+    )
+    app.toggle(key="show_copyable_answers").set_value(True).run()
+    assert app.code[0].value == "Alex\n\nI am staying in Budapest"
+    app.toggle(key="show_copyable_answers").set_value(False).run()
+    assert not app.code
 
 
 def test_one_timed_spinner_wraps_each_email(monkeypatch):
