@@ -130,15 +130,10 @@ class GmailClient:
     def __init__(self, service):
         self.messages = service.users().messages()
 
-    def search_emails(self, query: str, page_token: str | None = None, *, headers=True):
-        """Return a page of candidate IDs, with optional headers for manual browsing."""
+    def search_emails(self, query: str, page_token: str | None = None):
+        """Return a page of candidate message IDs and its next page token."""
         page = execute(self.messages.list(userId="me", q=query, maxResults=10, pageToken=page_token))
-        if not headers:
-            return [EmailMetadata(email_id=item["id"]) for item in page.get("messages", [])], page.get("nextPageToken")
-        emails = [message_metadata(execute(self.messages.get(
-            userId="me", id=item["id"], format="metadata", metadataHeaders=["Subject", "From"],
-        ))) for item in page.get("messages", [])]
-        return emails, page.get("nextPageToken")
+        return [item["id"] for item in page.get("messages", [])], page.get("nextPageToken")
 
     def read_email(self, message_id: str) -> str:
         """Convert a Gmail message to the existing saved-text email format."""

@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from email.utils import parseaddr
+import unicodedata
 
 from travel_form.schemas import (
     AITTravelForm, AccommodationBooking, BookingStatus, BookingType, EmailExtraction,
@@ -33,11 +34,19 @@ PERSONAL_EMAIL_DOMAINS = {
     "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com",
     "icloud.com", "me.com", "mac.com", "yahoo.com", "yahoo.co.uk", "aol.com", "proton.me", "protonmail.com", "pm.me",
 }
+ROLE_NAME_WORDS = {"booking", "bookings", "office", "reservations", "support", "team", "ticket", "tickets"}
 BookingDetails = TransportationSegment | AccommodationBooking
 
 
 def normalize(value: str | None) -> str:
     return " ".join((value or "").casefold().split())
+
+
+def source_label(extraction: EmailExtraction) -> str:
+    source = extraction.metadata
+    if getattr(source, "gmail_message_id", None):
+        return source.subject or "a Gmail email"
+    return source.email_id
 
 
 def unique_lines(lines: list[str]) -> str | None:
@@ -48,10 +57,18 @@ def personal_sender_name(sender: str | None) -> str | None:
     name, address = parseaddr(sender or "")
     name = " ".join(name.split())
     mailbox, _, domain = address.lower().rpartition("@")
-    if domain not in PERSONAL_EMAIL_DOMAINS or not mailbox or not name or "@" in name:
+    if not domain or not mailbox or not name or "@" in name:
         return None
-    if re.sub(r"[._-]", "", mailbox).startswith(("noreply", "donotreply", "notifications")):
+    mailbox = re.sub(r"[._-]", "", mailbox.split("+", 1)[0])
+    if mailbox.startswith(("noreply", "donotreply", "notification")):
         return None
+    if domain not in PERSONAL_EMAIL_DOMAINS:
+        plain_name = unicodedata.normalize("NFKD", name.casefold()).encode("ascii", "ignore").decode()
+        parts = plain_name.split()
+        if len(parts) < 2 or ROLE_NAME_WORDS.intersection(parts):
+            return None
+        if mailbox.rstrip("0123456789") not in {"".join(parts), parts[0][0] + parts[-1]}:
+            return None
     return name
 
 
@@ -125,13 +142,13 @@ def _notice_reason(booking: Booking, extractions: dict[str, EmailExtraction]) ->
         if shared or related:
             relevant_statuses.add(extraction.facts.status)
         if BookingStatus.CANCELLED in relevant_statuses:
-            return f"Possible cancellation in {extraction.metadata.email_id}"
+            return f"Possible cancellation in {source_label(extraction)}"
         if (
             BookingStatus.SCHEDULE_CHANGED in relevant_statuses
             and isinstance(booking.details, TransportationSegment)
             and booking.details.itinerary_version != "revised"
         ):
-            return f"Schedule change needs review in {extraction.metadata.email_id}"
+            return f"Schedule change needs review in {source_label(extraction)}"
     return None
 
 
@@ -199,10 +216,10 @@ def booking_issues(
                 and _conflicting_details(booking.details, other.details)
             ):
                 issues.setdefault(booking.key, []).append(
-                    f"Conflicting booking details in {other.extraction.metadata.email_id}"
+                    f"Conflicting booking details in {source_label(other.extraction)}"
                 )
                 issues.setdefault(other.key, []).append(
-                    f"Conflicting booking details in {booking.extraction.metadata.email_id}"
+                    f"Conflicting booking details in {source_label(booking.extraction)}"
                 )
     return issues
 
@@ -214,7 +231,7 @@ def prepare_form(
     legs, stays = [], []
     notes = []
     for booking in selected:
-        label = f"{booking.extraction.metadata.email_id} · {booking.path}"
+        label = f"{source_label(booking.extraction)} · {booking.path}"
         if not booking.selectable:
             notes.append(f"{label} is unavailable for suggestions.")
         elif booking.key in issues:
@@ -240,7 +257,7 @@ def prepare_form(
         number = leg.details.service_number
         mode = leg.details.mode
         if not (origin and destination and start and end and departure_time and arrival_time and number and mode):
-            notes.append(f"Review incomplete transportation details in {leg.extraction.metadata.email_id}.")
+            notes.append(f"Review incomplete transportation details in {source_label(leg.extraction)}.")
         if start and end and end < start:
             notes.append("A travel leg has an arrival date before its departure date. Check the source.")
             start = end = None
@@ -265,7 +282,7 @@ def prepare_form(
         start, end = stay.details.check_in_date, stay.details.check_out_date
         address = stay.details.address
         if not (name and city and address and start and end):
-            notes.append(f"Review incomplete accommodation details in {stay.extraction.metadata.email_id}.")
+            notes.append(f"Review incomplete accommodation details in {source_label(stay.extraction)}.")
         if start and end and end < start:
             notes.append("A stay has a checkout date before check-in. Check the source.")
             start = end = None

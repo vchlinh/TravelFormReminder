@@ -68,7 +68,8 @@ def test_partial_bookings_keep_known_details_in_the_draft():
 def test_companions_come_from_named_personal_senders_on_usable_bookings():
     senders = [
         "Alex Kim <alex.kim@gmail.com>", "Alex Kim <alex.kim@gmail.com>",
-        "Sam Lee <sam@outlook.com>", "Ticket Office <ticket@rail.example>",
+        "Sam Lee <sam@outlook.com>", "Ádám Nagy <anagy@school.example>",
+        "Ticket Office <ticket.office@rail.example>",
         "Booking Bot <no-reply@gmail.com>", "nameless@gmail.com",
     ]
     bookings = [
@@ -77,7 +78,7 @@ def test_companions_come_from_named_personal_senders_on_usable_bookings():
     ]
     blocked = booking_records("blocked", sample("blocked", train(), sender="Pat <pat@icloud.com>"))[0]
     draft, _ = prepare_form([*bookings, blocked], {blocked.key: ["Conflicting booking"]})
-    assert draft.companions == "Alex Kim\nSam Lee"
+    assert draft.companions == "Alex Kim\nSam Lee\nÁdám Nagy"
 
 
 def test_cancellation_blocks_its_own_details_and_matching_confirmation():

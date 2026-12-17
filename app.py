@@ -6,7 +6,6 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
-from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import streamlit as st
@@ -94,25 +93,25 @@ def show_failures(failures):
         st.error(literal_markdown(f"{count} × {reason}" if count > 1 else reason))
 
 
-def read_gmail_selection(selected, results):
+def read_gmail_batch(message_ids):
     cache = st.session_state.setdefault("gmail_bodies", {})
     failures = []
-    missing = [message_id for message_id in selected if message_id not in cache]
+    missing = [message_id for message_id in message_ids if message_id not in cache]
     if missing:
         try:
             gmail = open_gmail()
         except GmailError as error:
-            failures.extend(f"{results[message_id].subject or message_id} · {error}" for message_id in missing)
+            failures.extend(f"{message_id} · {error}" for message_id in missing)
         else:
-            with st.spinner("Reading selected Gmail emails…", show_time=True):
+            with st.spinner("Reading Gmail emails", show_time=True):
                 for message_id in missing:
                     try:
                         cache[message_id] = gmail.read_email(message_id)
                     except GmailError as error:
-                        failures.append(f"{results[message_id].subject or message_id} · {error}")
+                        failures.append(f"{message_id} · {error}")
     inputs = [
-        (f"Gmail · {results[message_id].subject or message_id}", cache[message_id].encode("utf-8"))
-        for message_id in selected if message_id in cache
+        (f"Gmail · {message_id}", cache[message_id].encode("utf-8"))
+        for message_id in message_ids if message_id in cache
     ]
     return inputs, failures
 
@@ -128,24 +127,8 @@ def gmail_query(selected_date: date) -> str:
     return f"after:{int(start.timestamp()) - 1} before:{int(end.timestamp())} {BOOKING_QUERY}"
 
 
-def show_gmail(version, selected_date):
+def show_gmail(selected_date):
     state = st.session_state
-    selection_key = f"gmail_selection:{version}"
-    query = gmail_query(selected_date) if selected_date else ""
-
-    def load_page(page_token=None):
-        try:
-            with st.spinner("Searching Gmail…"):
-                rows, next_page = open_gmail().search_emails(query, page_token)
-        except GmailError as error:
-            st.error(str(error))
-            return
-        if page_token is None:
-            state.gmail_results = {}
-            state.pop(selection_key, None)
-            state.pop("gmail_previews", None)
-        state.gmail_results.update({email.email_id: email for email in rows})
-        state.gmail_next_page = next_page
 
     connect_label = "Reconnect Gmail" if TOKEN_FILE.is_file() else "Connect Gmail"
     if st.button(connect_label, help="Use this for first-time access, expired access, or switching accounts."):
@@ -155,29 +138,26 @@ def show_gmail(version, selected_date):
         except GmailError as error:
             st.error(str(error))
         else:
-            for key in ("gmail_results", "gmail_next_page", "gmail_bodies", "gmail_previews", selection_key):
+            for key in ("gmail_bodies", "checked_gmail_date", "gmail_weekend_scan"):
                 state.pop(key, None)
-            state.pop("checked_gmail_date", None)
-            state.pop("gmail_weekend_scan", None)
             st.success("Gmail connected with read-only access.")
 
     find = st.button("Find weekend travel", type="primary", disabled=selected_date is None)
-    search = st.button("Browse candidate emails", disabled=selected_date is None)
     if find and selected_date:
         state.pop("checked_gmail_date", None)
         state.pop("gmail_weekend_scan", None)
         try:
             with st.spinner("Finding booking emails…"):
                 gmail = open_gmail()
-                rows, token = gmail.search_emails(query, headers=False)
-                results = {email.email_id: email for email in rows}
+                query = gmail_query(selected_date)
+                results, token = gmail.search_emails(query)
                 while token:
-                    rows, token = gmail.search_emails(query, token, headers=False)
-                    results.update({email.email_id: email for email in rows})
+                    page, token = gmail.search_emails(query, token)
+                    results.extend(page)
         except GmailError as error:
             st.error(str(error))
         else:
-            state.gmail_weekend_scan = {"results": results, "offset": 0, "failed": False}
+            state.gmail_weekend_scan = {"results": list(dict.fromkeys(results)), "offset": 0, "failed": False}
             state.failures = []
     scan = state.get("gmail_weekend_scan")
     if scan is not None:
@@ -197,7 +177,7 @@ def show_gmail(version, selected_date):
                     batch = ids[start:start + GMAIL_BATCH_SIZE]
                     progress.markdown(f"**Checking emails {start + 1}–{start + len(batch)} out of {len(ids)} candidates.**")
                     with status.container():
-                        inputs, failures = read_gmail_selection(batch, results)
+                        inputs, failures = read_gmail_batch(batch)
                         outcome = extract_files([], [], inputs, failures, client=client)
                     if outcome is None:
                         state.failures = previous_failures + state.failures
@@ -220,34 +200,6 @@ def show_gmail(version, selected_date):
             end = min(start + GMAIL_BATCH_SIZE, len(results))
             progress.markdown(f"**Scan paused**\n\nResume with candidates {start + 1}–{end} of {len(results)}.")
             st.button("Continue weekend scan", on_click=state.update, args=({"resume_gmail_scan": True},))
-    if search and selected_date:
-        load_page()
-    if state.get("gmail_next_page") and st.button("Load more Gmail results"):
-        load_page(state.gmail_next_page)
-
-    results = state.get("gmail_results")
-    if not results:
-        if results is not None:
-            st.info("No matching Gmail emails on this page.")
-        return
-
-    def search_label(message_id):
-        email = results[message_id]
-        received = email.received.date().isoformat() if email.received else None
-        return " · ".join(part for part in (email.subject or "No subject", email.sender, received) if part)
-
-    selected = st.multiselect("Select Gmail emails", list(results), format_func=search_label, key=selection_key)
-    if st.button("Preview selected Gmail emails", disabled=not selected):
-        _, failures = read_gmail_selection(selected, results)
-        state.gmail_previews = selected
-        show_failures(failures)
-    for message_id in state.get("gmail_previews", []):
-        if message_id in selected and message_id in state.gmail_bodies:
-            with st.expander(literal_markdown(search_label(message_id)), expanded=True):
-                st.code(state.gmail_bodies[message_id], language=None, wrap_lines=True)
-    if st.button("Extract selected Gmail emails", disabled=not selected):
-        inputs, failures = read_gmail_selection(selected, results)
-        extract_files([], [], inputs, failures)
 
 
 def plain_value(value) -> str:
@@ -262,10 +214,6 @@ def show_source(metadata: EmailMetadata):
         st.text(f"From · {metadata.sender}")
     if metadata.received:
         st.text(f"Received · {metadata.received.isoformat(sep=' ')}")
-    if gmail_message_id := getattr(metadata, "gmail_message_id", None):
-        st.text(f"Gmail message ID · {gmail_message_id}")
-        message_id = quote(gmail_message_id, safe="")
-        st.link_button("Open in Gmail", f"https://mail.google.com/mail/u/0/#all/{message_id}")
 
 
 def show_booking(booking: Booking, issues: list[str], weekend_start: date | None = None):
@@ -361,7 +309,10 @@ def show_emails(selected_date=None, weekend_start=None):
         if weekend_start and not grouped[key]:
             continue
         result = extractions[key]
-        st.subheader(literal_markdown(name))
+        metadata = result.metadata
+        from_gmail = bool(getattr(metadata, "gmail_message_id", None))
+        heading = (metadata.subject or "Gmail email") if from_gmail else name
+        st.subheader(literal_markdown(heading))
         kind = result.facts.booking_type.value.replace("_", " ").capitalize()
         status = result.facts.status.value.replace("_", " ").capitalize()
         st.text(f"{kind} · {status}")
@@ -375,8 +326,15 @@ def show_emails(selected_date=None, weekend_start=None):
             show_booking(booking, issues.get(booking.key, []), weekend_start)
         with st.expander("Original email"):
             if not grouped[key]:
-                show_source(result.metadata)
-            st.text(f"Source email ID · {result.metadata.email_id}")
+                show_source(metadata)
+            if from_gmail:
+                headers, separator, body = original.replace("\r\n", "\n").partition("\n\n")
+                headers = "\n".join(line for line in headers.splitlines() if line.partition(":")[0].lower() not in {
+                    "gmail message id", "gmail-message-id", "email id", "message-id",
+                })
+                original = headers + separator + body if headers else body
+            else:
+                st.text(f"Source email ID · {metadata.email_id}")
             st.code(original, language=None, wrap_lines=True)
 
     selected = [
@@ -509,13 +467,13 @@ def main():
         if st.session_state.get("active_date") != selected_date:
             if st.session_state.get("active_date") is not None:
                 st.session_state.edits = {key: value for key, value in st.session_state.edits.items() if key == "name"}
-            for key in ("gmail_results", "gmail_next_page", "gmail_previews", "checked_gmail_date", "gmail_weekend_scan", f"gmail_selection:{version}"):
+            for key in ("checked_gmail_date", "gmail_weekend_scan"):
                 st.session_state.pop(key, None)
             st.session_state.active_date = selected_date
 
         st.caption("Extraction sends the candidate emails’ subjects and bodies to Google Gemini.")
         st.subheader("Add from Gmail")
-        show_gmail(version, selected_date)
+        show_gmail(selected_date)
         with st.expander("Sample emails and uploads"):
             samples = st.multiselect("Choose sample emails", sorted(path.name for path in SAMPLE_DIR.glob("*.txt")),
                                      key=f"samples:{version}")
@@ -524,7 +482,7 @@ def main():
             if st.button("Extract bookings", disabled=not (selected_date and (samples or uploads))):
                 extract_files(samples, uploads)
         st.button("Clear session", on_click=clear_session,
-                  help="Reset the date, selections, previews, results, and draft edits in this session. Gmail stays connected.")
+                  help="Reset the date, selections, results, and draft edits in this session. Gmail stays connected.")
         show_failures(st.session_state.failures)
         suggestions, notes = show_emails(selected_date, weekend_start)
     with preview, st.container(border=True, key="ait-form-preview"):

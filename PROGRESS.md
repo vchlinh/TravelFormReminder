@@ -32,8 +32,8 @@ testing has started. Full browser verification remains open.
   provider from local Ollama to Gemini.
 - Select sample emails or upload text files. Review each booking and its source,
   then select the legs and stays that belong to your trip.
-- Booking cards show the source subject, sender, and received timestamp. A Gmail
-  message ID adds a link to Gmail. The saved email can also be opened in the app.
+- Booking cards show the source subject, sender, and received timestamp. Stage 3
+  uses the subject for Gmail headings. Each source email has one original-text toggle.
 - Select bookings to open and prefill the editable travel draft, then copy or
   download the completed form. Partial bookings retain their known details.
   Cancelled or conflicting bookings stay out of suggestions. Review the details
@@ -93,23 +93,24 @@ remain open. See [Connect Gmail](README.md#connect-gmail) for Google Cloud setup
 
 - Connect with a Google Desktop OAuth client using the `gmail.readonly` scope.
   The local token is reused and refreshed. Gmail controls are always visible in
-  their own section. **Browse candidate emails** loads headers one page at a
-  time and fetches bodies on preview or extraction. Both search actions use the
-  built-in booking query.
+  their own section. **Find weekend travel** is the Gmail scan action and uses
+  the built-in booking query. Matching bookings keep their original email text.
 - The left column requires a date and shows email controls and matching bookings.
   **Find weekend travel** searches Gmail from two weeks before the chosen
   date through that date in Budapest time, then extracts candidates and keeps bookings that overlap
   Friday through Sunday. The form preview on the right prefills from matches or
   suggests staying in Budapest after a successful scan with no matching travel.
   The preview has a border and highlights each empty required field in place.
-  Selected bookings from common personal email providers suggest the sender's
-  display name as an editable travel companion.
+  Selected bookings suggest the sender's display name as an editable companion
+  for common personal providers or for school and work addresses that match the
+  sender's name. School and work addresses can have numeric suffixes. The mocked
+  November 20 scan verifies prefilling for an initial-plus-surname school address
+  with a numeric suffix.
 - Streamlit uses Gemini to extract Gmail, sample, and uploaded emails into the
   same booking cards and editable draft. Extract sends the selected subjects
-  and bodies to Google using `GEMINI_API_KEY`. Search and preview do not call
-  Gemini. Multipart plain-text and HTML messages are
+  and bodies to Google using `GEMINI_API_KEY`. Multipart plain-text and HTML messages are
   supported. Separate attachments and messages without a readable body are
-  skipped. Gmail web links use the first signed-in browser account.
+  skipped. Gmail IDs remain in source metadata for internal use.
 - A browser run on November 20 encountered 26 Gmail HTTP 403 responses, 66 Gemini
   HTTP 429 responses, and 2 Gemini HTTP 503 responses among 103 candidates. The
   scan now lists candidate IDs without fetching every header, processes up to
@@ -119,5 +120,5 @@ remain open. See [Connect Gmail](README.md#connect-gmail) for Google Cloud setup
   stays visible above the activity spinner, including after a pause or completion.
 - The default suite passed **42 tests** with **3 opt-in Ollama tests skipped**.
   Mocked checks cover read-only authorization and refresh, MIME body selection,
-  and the search-to-Gemini-to-draft flow, including pagination, preview reuse,
+  and the search-to-Gemini-to-draft flow, including pagination, resume caching,
   weekend filtering, and both automatic weekend-plan answers.

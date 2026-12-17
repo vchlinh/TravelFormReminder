@@ -85,7 +85,7 @@ def test_cancelled_accommodation_survives_schema_reload(serialized, stale_schema
     assert not app.get("link_button")
 
 
-def test_booking_card_shows_source_metadata_and_gmail_link():
+def test_booking_card_shows_source_metadata_without_gmail_ids_or_links():
     saved = EmailExtraction.model_validate_json("""
         {
           "metadata": {
@@ -99,18 +99,19 @@ def test_booking_card_shows_source_metadata_and_gmail_link():
         }
     """)
     app = AppTest.from_file(str(ROOT / "app.py"))
-    app.session_state["emails"] = {"saved": ("saved.txt", "Original booking text", saved.model_dump_json())}
+    original = "Gmail Message ID: 18fd3a9ba9c80872\nSubject: Your reservation\n\nOriginal booking text"
+    app.session_state["emails"] = {"saved": ("Gmail · 18fd3a9ba9c80872", original, saved.model_dump_json())}
     app.run()
 
     assert not app.exception
     assert {item.value for item in app.text} >= {
         "Source email · Your reservation", "From · hotel@example.com",
-        "Received · 2026-12-10 10:30:00+01:00", "Gmail message ID · 18fd3a9ba9c80872",
+        "Received · 2026-12-10 10:30:00+01:00",
     }
-    link, = app.get("link_button")
-    assert link.proto.url == "https://mail.google.com/mail/u/0/#all/18fd3a9ba9c80872"
-    assert any(expander.label == "Original email" for expander in app.expander)
-    assert app.code[0].value == "Original booking text"
+    assert not app.get("link_button")
+    assert any(heading.value == "Your reservation" for heading in app.subheader)
+    assert sum(expander.label == "Original email" for expander in app.expander) == 1
+    assert app.code[0].value == "Subject: Your reservation\n\nOriginal booking text"
     assert all("No matching quote" not in item.value for item in app.markdown)
 
 

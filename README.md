@@ -33,13 +33,14 @@ subjects and bodies to Google Gemini.
    You can select samples or upload saved UTF-8 `.txt` emails, then click **Extract bookings**.
    A spinner shows which email is processing and how long it has been running.
    If a file fails, correct it and click again. Successful results stay in the session.
-2. Review the matching booking cards on the left. Expand **Original email** or
-   follow **Open in Gmail** when available. Matching bookings are selected by
+2. Review the matching booking cards on the left. Expand **Original email** to
+   see the source text. Matching bookings are selected by
    default and you can deselect any you do not want in the draft.
 3. Check the prefilled form preview on the right and confirm your weekend plans.
-   Empty required fields are outlined in red. A selected booking from a common
-   personal email provider can suggest the sender's display name as a travel
-   companion. You can edit or remove that suggestion.
+   Empty required fields are outlined in red. A selected booking can suggest the
+   sender's display name as a companion. This applies to common personal email
+   providers and school or work addresses that match the sender's name. You can
+   edit or remove the suggestion.
 4. Once the visible required answers are complete, copy the text from the preview
    or choose **Download answers**. **Clear session** clears the current session's
    selections, uploads, results, and edits.
@@ -68,22 +69,18 @@ can lose them, so download the answers before leaving if you want to keep them.
    Batches of up to five candidates advance automatically, with Gemini requests
    spaced six seconds apart. If Gemini reports a quota limit, wait for it to
    reset, then use **Continue weekend scan**. Successes are reused within the session.
-4. To browse candidates before extraction, use **Browse candidate emails**, then preview or
-   extract selected emails. Search results show headers and may include other
-   weekends because travel dates are checked after extraction. Check **Open in
-   Gmail** with the correct account signed in to your browser.
+4. Review the matching booking cards. Each source email has one **Original email**
+   toggle, even when it contains several bookings. Gmail headings use the email subject.
 
 `credentials.json` and `token.json` are ignored by Git. The app creates and
 refreshes `token.json` locally with owner-only permissions on Unix. **Clear session**
-clears results and previews. Use **Reconnect Gmail** if access expires or you
+clears results and draft edits. Use **Reconnect Gmail** if access expires or you
 want to switch accounts.
 External apps in Testing can receive [refresh tokens that expire after seven days](https://developers.google.com/identity/protocols/oauth2#expiration).
 
-Gmail messages use the same Gemini extraction as uploads. Search and preview
-do not call Gemini. The app prefers a
+Gmail messages use the same Gemini extraction as uploads. The app prefers a
 plain-text body, converts HTML to text locally, and skips separate attachments.
-Email previews aren't rendered as HTML. Gmail links use the browser's first Gmail
-account, which may differ from the account authorized in the app.
+Original emails are displayed as text.
 
 ## Extract saved emails from the CLI
 
@@ -114,8 +111,8 @@ file with the same name.
 Save private emails under `data/private/` and pass their paths with `--file`.
 Use UTF-8 plain text with one header per line, a blank line, then the body.
 Include `Email ID`, `Message-ID`, or `Gmail Message ID`. `From`, `Subject`, and
-`Received` are optional. Provide `Gmail Message ID` with the Gmail API message ID
-to show an **Open in Gmail** link for the signed-in Gmail account.
+`Received` are optional. `Gmail Message ID` can identify a Gmail source in the
+extraction output.
 Use an ISO 8601 timestamp for `Received`, including the time offset if known.
 Keep generated files in the ignored `output/` directory, since JSON can contain
 passenger names, booking references, and source email metadata.

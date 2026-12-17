@@ -8,7 +8,7 @@ from streamlit.testing.v1 import AppTest
 
 from travel_form import gmail
 from travel_form.extraction import GeminiClient, GeminiRateLimitError
-from travel_form.schemas import BookingRelevance, EmailFacts, EmailMetadata, WeekendPlan
+from travel_form.schemas import BookingRelevance, EmailFacts, WeekendPlan
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,7 +55,7 @@ def test_oauth_saves_readonly_token_and_refreshes_it(tmp_path, monkeypatch):
     flow.run_local_server.assert_called_once()
 
 
-def test_gmail_search_preview_and_extract_fill_the_draft(monkeypatch, tmp_path):
+def test_gmail_scan_follows_pages_and_fills_the_draft(monkeypatch, tmp_path):
     token_file = tmp_path / "token.json"
     token_file.touch()
     monkeypatch.setattr(gmail, "TOKEN_FILE", token_file)
@@ -68,7 +68,7 @@ def test_gmail_search_preview_and_extract_fill_the_draft(monkeypatch, tmp_path):
 
     def get_message(*, id, format, **kwargs):
         payload = {"headers": [{"name": "Subject", "value": f"Rail booking {id}"},
-                               {"name": "From", "value": "tickets@example.com"}]}
+                               {"name": "From", "value": "Alex Kim <alex.kim@university.example>"}]}
         if format == "full":
             payload.update(text_part("text/html", "<table><tr><td>Budapest</td><td>08:15</td></tr></table>"))
         return Mock(execute=Mock(return_value={"id": id, "internalDate": "1797436800000", "payload": payload}))
@@ -76,6 +76,7 @@ def test_gmail_search_preview_and_extract_fill_the_draft(monkeypatch, tmp_path):
     messages.get.side_effect = get_message
     monkeypatch.setattr(gmail, "open_gmail", lambda **kwargs: gmail.GmailClient(service))
     model = Mock(side_effect=[
+        BookingRelevance(has_specific_booking=False),
         BookingRelevance(has_specific_booking=True),
         EmailFacts.model_validate_json('''{
           "booking_type": "transportation", "status": "confirmed", "transportation": [{
@@ -94,38 +95,35 @@ def test_gmail_search_preview_and_extract_fill_the_draft(monkeypatch, tmp_path):
     assert all(field.label != "Gmail search" for field in app.text_input)
     app.date_input[0].set_value(date(2026, 12, 19)).run()
 
-    def click(label):
-        next(button for button in app.button if button.label == label).click().run()
-        assert not app.exception
-
-    click("Browse candidate emails")
-    click("Load more Gmail results")
+    assert all(button.label != "Browse candidate emails" for button in app.button)
+    next(button for button in app.button if button.label == "Find weekend travel").click().run()
     assert messages.list.call_args.kwargs["pageToken"] == "more"
-    assert [call.kwargs["format"] for call in messages.get.call_args_list] == ["metadata", "metadata"]
-    app.multiselect(key="gmail_selection:0").set_value(["second"]).run()
-    click("Preview selected Gmail emails")
+    assert [call.kwargs["format"] for call in messages.get.call_args_list] == ["full", "full"]
     assert messages.get.call_args.kwargs == {"userId": "me", "id": "second", "format": "full"}
     assert any("Budapest 08:15" in block.value for block in app.code)
-    model.assert_not_called()
-
-    click("Extract selected Gmail emails")
     assert all("Batch finished" not in item.value for item in app.success)
-    assert messages.get.call_count == 3
     assert "Budapest 08:15" in model.call_args.args[1]
-    assert any("Gmail message ID · second" == item.value for item in app.text)
+    assert any(heading.value == "Rail booking second" for heading in app.subheader)
+    assert all("Gmail Message ID:" not in block.value for block in app.code)
     assert app.checkbox[0].value
     assert not app.exception
     assert app.text_input(key="answer:departure_from_budapest").value == "12/19/2026 08:15 AM"
     assert app.text_area(key="answer:transportation_numbers").value == "Budapest - Vienna · RJ 12"
+    assert app.text_area(key="answer:companions").value == "Alex Kim"
 
 
 def test_find_weekend_travel_filters_dates_and_fills_both_weekend_plans(monkeypatch):
     client = Mock(spec=gmail.GmailClient)
     client.search_emails.side_effect = [
-        ([EmailMetadata(email_id="weekend"), EmailMetadata(email_id="weekday")], None),
+        (["weekend", "weekday"], None),
         ([], None),
     ]
-    client.read_email.side_effect = lambda key: f"Gmail Message ID: {key}\nSubject: Trip {key}\n\nBooking confirmation"
+
+    def read_email(key):
+        sender = "Alex Kim <akim41@university.example>" if key == "weekend" else "Sam Lee <sam.lee@gmail.com>"
+        return f"Gmail Message ID: {key}\nSubject: Trip {key}\nFrom: {sender}\n\nBooking confirmation"
+
+    client.read_email.side_effect = read_email
     monkeypatch.setattr(gmail, "open_gmail", lambda **kwargs: client)
 
     def extract(self, prompt, content, schema):
@@ -157,6 +155,7 @@ def test_find_weekend_travel_filters_dates_and_fills_both_weekend_plans(monkeypa
     assert app.radio(key="answer:weekend_plan").value is WeekendPlan.TRAVELING
     assert len(app.checkbox) == 1
     assert app.text_area(key="answer:transportation_numbers").value == "Budapest - Vienna · RJ 20"
+    assert app.text_area(key="answer:companions").value == "Alex Kim"
 
     app.date_input[0].set_value(date(2026, 11, 27)).run()
     assert app.radio(key="answer:weekend_plan").value is None
@@ -168,7 +167,7 @@ def test_find_weekend_travel_filters_dates_and_fills_both_weekend_plans(monkeypa
 
 def test_weekend_scan_pauses_for_gemini_quota_and_resumes_in_batches(monkeypatch):
     client = Mock(spec=gmail.GmailClient)
-    client.search_emails.return_value = ([EmailMetadata(email_id=str(i)) for i in range(6)], None)
+    client.search_emails.return_value = ([str(i) for i in range(6)], None)
     client.read_email.side_effect = lambda key: f"Gmail Message ID: {key}\n\nCandidate {key}"
     monkeypatch.setattr(gmail, "open_gmail", lambda **kwargs: client)
     unrelated = BookingRelevance(has_specific_booking=False)
@@ -183,7 +182,7 @@ def test_weekend_scan_pauses_for_gemini_quota_and_resumes_in_batches(monkeypatch
         assert not app.exception
 
     click("Find weekend travel")
-    assert client.search_emails.call_args.kwargs == {"headers": False}
+    client.search_emails.assert_called_once()
     assert client.read_email.call_count == 5
     assert model.call_count == 2
     assert app.radio(key="answer:weekend_plan").value is None
