@@ -157,3 +157,12 @@ remain open. See [Connect Gmail](README.md#connect-gmail) for Google Cloud setup
   the question headings.
 - **35 tests passed.** Streamlit checks verified the default name, an edited
   name in the copied text, and the toggle's position and behavior.
+
+## Sidebar layout
+
+- The sidebar contains the app title, date and email controls, and booking
+  review. The bordered form is centered in the wider main area and fits
+  narrower windows.
+- **35 tests passed.** Headless Streamlit checks verified the sidebar controls
+  and centered form configuration. The Chrome connection blocked browser
+  verification.

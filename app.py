@@ -426,9 +426,8 @@ def main():
     st.session_state.setdefault("edits", {})
     version = st.session_state.get("input_version", 0)
 
-    st.title("AIT Travel Form Assistant")
-    controls, preview = st.columns([1, 2])
-    with controls:
+    with st.sidebar:
+        st.subheader("AIT Travel Form Assistant")
         selected_date = st.date_input("Choose a date (required)", value=None, min_value=GMAIL_START,
                                       key=f"weekend_date:{version}")
         weekend_start = None
@@ -464,7 +463,9 @@ def main():
         st.button("Clear session", on_click=clear_session,
                   help="Reset the date, selections, results, and draft edits in this session. Gmail stays connected.")
         suggestions, notes = show_emails(selected_date, weekend_start)
-    with preview, st.container(border=True, key="ait-form-preview"):
+    with st.container(horizontal=True, horizontal_alignment="center"), st.container(
+        border=True, width=760, key="ait-form-preview",
+    ):
         show_form(suggestions, notes)
 
 

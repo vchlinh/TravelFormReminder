@@ -28,14 +28,14 @@ python -m streamlit run app.py
 Open `http://127.0.0.1:8501`. Clicking Extract sends the selected emails’
 subjects and bodies to Google Gemini.
 
-1. Choose a date on the left. The app uses Friday through Sunday of that week.
+1. Choose a date in the sidebar. The app uses Friday through Sunday of that week.
    You can select samples or upload saved UTF-8 `.txt` emails, then click **Extract bookings**.
    A spinner shows which email is processing and how long it has been running.
    If a file fails, correct it and click again. Successful results stay in the session.
-2. Review the matching booking cards on the left. Expand **Original email** to
+2. Review the matching booking cards in the sidebar. Expand **Original email** to
    see the source text. Matching bookings are selected by
    default and you can deselect any you do not want in the draft.
-3. Check the prefilled form preview on the right and confirm your weekend plans.
+3. Check the centered form preview and confirm your weekend plans.
    The name defaults to Linh Vu and can be edited.
    After prefilling, a small red **Required** label appears above each missing
    required answer. A selected booking can suggest the

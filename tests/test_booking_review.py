@@ -168,11 +168,17 @@ def test_selecting_a_booking_fills_the_editable_travel_draft():
 
 def test_manually_started_form_has_no_required_labels():
     app = AppTest.from_file(str(ROOT / "app.py")).run()
+    assert [heading.value for heading in app.sidebar.subheader] == ["AIT Travel Form Assistant"]
+    assert len(app.sidebar.date_input) == 1
+    assert not app.main.date_input
     assert app.text_input(key="answer:name").value == "Linh Vu"
     assert not app.toggle(key="show_copyable_answers").value
     assert not app.code
-    assert any(box.proto.id.endswith("-ait-form-preview") and box.proto.flex_container.border
-               for box in app.get("flex_container"))
+    layout, preview, *_ = app.main.get("flex_container")
+    assert layout.proto.flex_container.justify == layout.proto.flex_container.JUSTIFY_CENTER
+    assert preview.proto.id.endswith("-ait-form-preview")
+    assert preview.proto.flex_container.border
+    assert preview.proto.width_config.pixel_width == 760
     assert all(button.label != "Reset suggestions" for button in app.button)
 
     app.radio(key="answer:weekend_plan").set_value(WeekendPlan.TRAVELING).run()
