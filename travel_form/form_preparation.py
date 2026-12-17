@@ -44,7 +44,7 @@ def normalize(value: str | None) -> str:
 
 def source_label(extraction: EmailExtraction) -> str:
     source = extraction.metadata
-    if getattr(source, "gmail_message_id", None):
+    if source.gmail_message_id:
         return source.subject or "a Gmail email"
     return source.email_id
 
@@ -117,111 +117,33 @@ def booking_records(source_key: str, extraction: EmailExtraction) -> list[Bookin
 
 
 def _notice_reason(booking: Booking, extractions: dict[str, EmailExtraction]) -> str | None:
-    for source_key, extraction in extractions.items():
-        if source_key == booking.source_key:
+    is_transport = isinstance(booking.details, TransportationSegment)
+    other_type = BookingType.ACCOMMODATION if is_transport else BookingType.TRANSPORTATION
+    for key, notice in extractions.items():
+        facts = notice.facts
+        if key == booking.source_key or facts.booking_type == other_type:
             continue
-        compatible = (
-            extraction.facts.transportation if isinstance(booking.details, TransportationSegment)
-            else extraction.facts.accommodations
-        )
-        other_type = (
-            BookingType.ACCOMMODATION if isinstance(booking.details, TransportationSegment)
-            else BookingType.TRANSPORTATION
-        )
-        if extraction.facts.booking_type == other_type:
+        if facts.status not in {BookingStatus.CANCELLED, BookingStatus.SCHEDULE_CHANGED}:
             continue
-        shared = booking.references.intersection(
-            normalize(ref) for ref in extraction.facts.booking_references
-        )
-        related = [
-            record for record in compatible
-            if normalize(record.booking_reference) in booking.references
-            or _same_dated_booking(booking.details, record)
-        ]
-        relevant_statuses = {record.status for record in related}
-        if shared or related:
-            relevant_statuses.add(extraction.facts.status)
-        if BookingStatus.CANCELLED in relevant_statuses:
-            return f"Possible cancellation in {source_label(extraction)}"
-        if (
-            BookingStatus.SCHEDULE_CHANGED in relevant_statuses
-            and isinstance(booking.details, TransportationSegment)
-            and booking.details.itinerary_version != "revised"
-        ):
-            return f"Schedule change needs review in {source_label(extraction)}"
+        details = facts.transportation if is_transport else facts.accommodations
+        references = {normalize(ref) for ref in facts.booking_references}
+        references.update(normalize(item.booking_reference) for item in details if item.booking_reference)
+        if not booking.references.intersection(references):
+            continue
+        if facts.status == BookingStatus.CANCELLED:
+            return f"Cancellation with matching reference in {source_label(notice)}"
+        if is_transport and booking.details.itinerary_version != "revised":
+            return f"Schedule change needs review in {source_label(notice)}"
     return None
-
-
-def _same_dated_booking(first: BookingDetails, second: BookingDetails) -> bool:
-    if isinstance(first, TransportationSegment) and isinstance(second, TransportationSegment):
-        return bool(
-            first.service_number and normalize(first.service_number) == normalize(second.service_number)
-            and first.departure_date and first.departure_date == second.departure_date
-        )
-    if isinstance(first, AccommodationBooking) and isinstance(second, AccommodationBooking):
-        return _same_service_or_route(first, second) and bool(
-            first.check_in_date and first.check_in_date == second.check_in_date
-        )
-    return False
-
-
-def _same_service_or_route(first: BookingDetails, second: BookingDetails) -> bool:
-    if isinstance(first, TransportationSegment) and isinstance(second, TransportationSegment):
-        service = normalize(first.service_number)
-        route = tuple(normalize(city) for city in (first.departure_city, first.arrival_city))
-        return bool(
-            (service and service == normalize(second.service_number))
-            or (all(route) and route == tuple(
-                normalize(city) for city in (second.departure_city, second.arrival_city)
-            ))
-        )
-    if isinstance(first, AccommodationBooking) and isinstance(second, AccommodationBooking):
-        return bool(
-            first.name and normalize(first.name) == normalize(second.name)
-            and first.city and normalize(first.city) == normalize(second.city)
-        )
-    return False
-
-
-def _conflicting_details(first: BookingDetails, second: BookingDetails) -> bool:
-    fields = (
-        ("service_number", "departure_city", "arrival_city",
-         "departure_date", "departure_time", "arrival_date", "arrival_time")
-        if isinstance(first, TransportationSegment)
-        else ("name", "city", "address", "check_in_date", "check_out_date")
-    )
-    for field in fields:
-        left, right = getattr(first, field), getattr(second, field)
-        if left is not None and right is not None and normalize(str(left)) != normalize(str(right)):
-            return True
-    return False
 
 
 def booking_issues(
     bookings: list[Booking], extractions: dict[str, EmailExtraction],
 ) -> dict[str, list[str]]:
-    """Identify possible updates and disagreements without combining records."""
-    candidates = [booking for booking in bookings if booking.selectable]
-    issues = {
-        booking.key: [notice] for booking in candidates
-        if (notice := _notice_reason(booking, extractions))
+    return {
+        booking.key: [notice] for booking in bookings
+        if booking.selectable and (notice := _notice_reason(booking, extractions))
     }
-    # Compare current candidates only. A superseded confirmation can differ from its revision.
-    current = [booking for booking in candidates if booking.key not in issues]
-    for index, booking in enumerate(current):
-        for other in current[index + 1:]:
-            if (
-                booking.references & other.references
-                and _same_service_or_route(booking.details, other.details)
-                and _conflicting_details(booking.details, other.details)
-            ):
-                issues.setdefault(booking.key, []).append(
-                    f"Conflicting booking details in {source_label(other.extraction)}"
-                )
-                issues.setdefault(other.key, []).append(
-                    f"Conflicting booking details in {source_label(booking.extraction)}"
-                )
-    return issues
 
 
 def prepare_form(
@@ -256,8 +178,6 @@ def prepare_form(
         arrival_time = leg.details.arrival_time
         number = leg.details.service_number
         mode = leg.details.mode
-        if not (origin and destination and start and end and departure_time and arrival_time and number and mode):
-            notes.append(f"Review incomplete transportation details in {source_label(leg.extraction)}.")
         if start and end and end < start:
             notes.append("A travel leg has an arrival date before its departure date. Check the source.")
             start = end = None

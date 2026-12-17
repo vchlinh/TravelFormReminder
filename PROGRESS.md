@@ -189,3 +189,22 @@ remain open. See [Connect Gmail](README.md#connect-gmail) for Google Cloud setup
   with each unanswered required question. Other booking warnings stay visible.
 - **36 tests passed.** Headless checks covered the status and inline labels as
   well as the Gmail retry button before and after a successful retry.
+
+## Personal-app cleanup
+
+- Streamlit is the entry point. Gmail scans candidates in one loop and retries
+  unfinished emails through the same button. The session keeps successful
+  extractions directly, and the review shows each Gmail candidate's outcome.
+- Companion suggestions remain editable. Change and cancellation notices link
+  by matching reference, and undated notices remain visible for manual review.
+  An empty scan leaves the weekend plan blank.
+- One structured Gemini call per email passed six live sample checks covering
+  both FlixBus legs, hostel dates, a schedule change, a cancellation, a
+  promotion, and a hotel email with embedded instructions. This was a targeted
+  smoke check. The earlier 105-check comparison remains above.
+- **7 tests passed.** A separate Streamlit smoke run with live Gemini showed
+  both FlixBus legs and prefilled the hostel while excluding the promotion.
+  Gmail scan and retry behavior were checked with a mock mailbox.
+- The Gmail scan unpacks each search page into message IDs and its page token.
+  The regression test covers two pages, a duplicate ID, and an invalid scan left
+  in an existing session.

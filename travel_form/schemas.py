@@ -33,7 +33,6 @@ class Schema(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
-# read_email() fills this from the file headers and passes it back with the body text.
 class EmailMetadata(Schema):
     email_id: Text
     subject: Text | None = None
@@ -107,8 +106,6 @@ class AccommodationBooking(Schema):
     guest_count: Annotated[int, Field(gt=0)] | None = None
 
 
-# The detailed model call returns this object. For the hotel example, a checkout
-# date goes into accommodations[0].check_out_date as a Python date.
 class EmailFacts(Schema):
     """The model returns booking facts. Python attaches the source metadata."""
 
@@ -134,12 +131,6 @@ class EmailFacts(Schema):
         return self
 
 
-# The first model response gives extract_email() the flag it uses to choose its next branch.
-class BookingRelevance(Schema):
-    has_specific_booking: bool
-
-
-# main.py converts this record to JSON.
 class EmailExtraction(Schema):
     metadata: EmailMetadata
     facts: EmailFacts
@@ -155,7 +146,6 @@ class TransportationChoice(Schema):
     other_description: Text | None = None
 
 
-# Streamlit edits this draft. The Stage 1 CLI still outputs EmailExtraction.
 class AITTravelForm(Schema):
     """Editable answers in form order. Required answers may be missing in a draft."""
 
