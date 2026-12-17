@@ -55,7 +55,10 @@ def test_oauth_saves_readonly_token_and_refreshes_it(tmp_path, monkeypatch):
     flow.run_local_server.assert_called_once()
 
 
-def test_gmail_search_preview_and_extract_fill_the_draft(monkeypatch):
+def test_gmail_search_preview_and_extract_fill_the_draft(monkeypatch, tmp_path):
+    token_file = tmp_path / "token.json"
+    token_file.touch()
+    monkeypatch.setattr(gmail, "TOKEN_FILE", token_file)
     service = Mock()
     messages = service.users().messages()
     messages.list.return_value.execute.side_effect = [
@@ -85,13 +88,17 @@ def test_gmail_search_preview_and_extract_fill_the_draft(monkeypatch):
     monkeypatch.setattr(GeminiClient, "extract", lambda self, *args: model(*args))
     app = AppTest.from_file(str(ROOT / "app.py")).run()
     messages.list.assert_not_called()
+    assert any(heading.value == "Add from Gmail" for heading in app.subheader)
+    assert all(expander.label != "Add from Gmail" for expander in app.expander)
+    assert any(button.label == "Reconnect Gmail" for button in app.button)
+    assert all(field.label != "Gmail search" for field in app.text_input)
     app.date_input[0].set_value(date(2026, 12, 19)).run()
 
     def click(label):
         next(button for button in app.button if button.label == label).click().run()
         assert not app.exception
 
-    click("Search Gmail")
+    click("Browse candidate emails")
     click("Load more Gmail results")
     assert messages.list.call_args.kwargs["pageToken"] == "more"
     assert [call.kwargs["format"] for call in messages.get.call_args_list] == ["metadata", "metadata"]
@@ -102,6 +109,7 @@ def test_gmail_search_preview_and_extract_fill_the_draft(monkeypatch):
     model.assert_not_called()
 
     click("Extract selected Gmail emails")
+    assert all("Batch finished" not in item.value for item in app.success)
     assert messages.get.call_count == 3
     assert "Budapest 08:15" in model.call_args.args[1]
     assert any("Gmail message ID · second" == item.value for item in app.text)

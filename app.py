@@ -16,7 +16,7 @@ from travel_form.form_preparation import (
     DATE_FIELDS, MODE_LABELS, QUESTIONS, Booking,
     booking_issues, booking_records, format_answers, format_datetime, parse_datetime, prepare_form,
 )
-from travel_form.gmail import GmailError, open_gmail
+from travel_form.gmail import GmailError, TOKEN_FILE, open_gmail
 from travel_form.schemas import (
     AITTravelForm, AccommodationBooking, BookingStatus, EmailExtraction, EmailMetadata,
     TransportationChoice, TransportMode, WeekendPlan,
@@ -85,10 +85,6 @@ def extract_files(samples, uploads, gmail_inputs=(), failures=None, *, client=No
             return None
         except (OSError, ValueError) as error:
             failures.append(f"{name} · {error}")
-    if failures:
-        st.error(f"Batch finished · {len(failures)} of {total} failed")
-    else:
-        st.success("Batch finished")
     st.session_state.failures = failures
     return not failures
 
@@ -125,18 +121,19 @@ def gmail_start_date(selected_date: date) -> date:
     return selected_date - timedelta(weeks=2)
 
 
-def gmail_query(keywords: str, selected_date: date) -> str:
+def gmail_query(selected_date: date) -> str:
     # Gmail interprets textual date boundaries in Pacific time. Use Budapest midnights.
     start = datetime.combine(gmail_start_date(selected_date), time.min, BUDAPEST)
     end = datetime.combine(selected_date + timedelta(days=1), time.min, BUDAPEST)
-    return f"after:{int(start.timestamp()) - 1} before:{int(end.timestamp())} {keywords.strip() or BOOKING_QUERY}"
+    return f"after:{int(start.timestamp()) - 1} before:{int(end.timestamp())} {BOOKING_QUERY}"
 
 
 def show_gmail(version, selected_date):
     state = st.session_state
     selection_key = f"gmail_selection:{version}"
+    query = gmail_query(selected_date) if selected_date else ""
 
-    def load_page(query, page_token=None):
+    def load_page(page_token=None):
         try:
             with st.spinner("Searching Gmail…"):
                 rows, next_page = open_gmail().search_emails(query, page_token)
@@ -145,13 +142,13 @@ def show_gmail(version, selected_date):
             return
         if page_token is None:
             state.gmail_results = {}
-            state.gmail_query_used = query.strip()
             state.pop(selection_key, None)
             state.pop("gmail_previews", None)
         state.gmail_results.update({email.email_id: email for email in rows})
         state.gmail_next_page = next_page
 
-    if st.button("Connect Gmail", help="Authorize or reconnect in your browser."):
+    connect_label = "Reconnect Gmail" if TOKEN_FILE.is_file() else "Connect Gmail"
+    if st.button(connect_label, help="Use this for first-time access, expired access, or switching accounts."):
         try:
             with st.spinner("Waiting for Google authorization…"):
                 open_gmail(authorize=True)
@@ -164,17 +161,14 @@ def show_gmail(version, selected_date):
             state.pop("gmail_weekend_scan", None)
             st.success("Gmail connected with read-only access.")
 
-    with st.form(f"gmail_search:{version}"):
-        keywords = st.text_input("Gmail search", value=BOOKING_QUERY)
-        find = st.form_submit_button("Find weekend travel", type="primary", disabled=selected_date is None)
-        search = st.form_submit_button("Search Gmail", disabled=selected_date is None)
+    find = st.button("Find weekend travel", type="primary", disabled=selected_date is None)
+    search = st.button("Browse candidate emails", disabled=selected_date is None)
     if find and selected_date:
         state.pop("checked_gmail_date", None)
         state.pop("gmail_weekend_scan", None)
         try:
             with st.spinner("Finding booking emails…"):
                 gmail = open_gmail()
-                query = gmail_query(keywords, selected_date)
                 rows, token = gmail.search_emails(query, headers=False)
                 results = {email.email_id: email for email in rows}
                 while token:
@@ -227,9 +221,9 @@ def show_gmail(version, selected_date):
             progress.markdown(f"**Scan paused**\n\nResume with candidates {start + 1}–{end} of {len(results)}.")
             st.button("Continue weekend scan", on_click=state.update, args=({"resume_gmail_scan": True},))
     if search and selected_date:
-        load_page(gmail_query(keywords, selected_date))
+        load_page()
     if state.get("gmail_next_page") and st.button("Load more Gmail results"):
-        load_page(state.gmail_query_used, state.gmail_next_page)
+        load_page(state.gmail_next_page)
 
     results = state.get("gmail_results")
     if not results:
@@ -520,8 +514,8 @@ def main():
             st.session_state.active_date = selected_date
 
         st.caption("Extraction sends the candidate emails’ subjects and bodies to Google Gemini.")
-        with st.expander("Add from Gmail", expanded=True):
-            show_gmail(version, selected_date)
+        st.subheader("Add from Gmail")
+        show_gmail(version, selected_date)
         with st.expander("Sample emails and uploads"):
             samples = st.multiselect("Choose sample emails", sorted(path.name for path in SAMPLE_DIR.glob("*.txt")),
                                      key=f"samples:{version}")
@@ -529,7 +523,8 @@ def main():
                                        key=f"uploads:{version}")
             if st.button("Extract bookings", disabled=not (selected_date and (samples or uploads))):
                 extract_files(samples, uploads)
-        st.button("Clear session", on_click=clear_session)
+        st.button("Clear session", on_click=clear_session,
+                  help="Reset the date, selections, previews, results, and draft edits in this session. Gmail stays connected.")
         show_failures(st.session_state.failures)
         suggestions, notes = show_emails(selected_date, weekend_start)
     with preview, st.container(border=True, key="ait-form-preview"):

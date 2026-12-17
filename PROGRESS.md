@@ -92,8 +92,10 @@ schemas. Gemini got **103/105 (98.1%)** of the existing checks correct. Local
 remain open. See [Connect Gmail](README.md#connect-gmail) for Google Cloud setup.
 
 - Connect with a Google Desktop OAuth client using the `gmail.readonly` scope.
-  The local token is reused and refreshed. The optional manual search loads
-  headers one page at a time and fetches bodies on preview or extraction.
+  The local token is reused and refreshed. Gmail controls are always visible in
+  their own section. **Browse candidate emails** loads headers one page at a
+  time and fetches bodies on preview or extraction. Both search actions use the
+  built-in booking query.
 - The left column requires a date and shows email controls and matching bookings.
   **Find weekend travel** searches Gmail from two weeks before the chosen
   date through that date in Budapest time, then extracts candidates and keeps bookings that overlap

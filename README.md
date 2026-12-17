@@ -56,9 +56,9 @@ can lose them, so download the answers before leaving if you want to keep them.
    Use the `https://www.googleapis.com/auth/gmail.readonly` scope.
 2. Save the downloaded client as `credentials.json` in the project root and
    reinstall `requirements.txt` if you upgraded from Stage 2. Run Streamlit on
-   the same computer as your browser. Open **Add from Gmail**, click **Connect
+   the same computer as your browser. In **Add from Gmail**, click **Connect
    Gmail**, and approve read-only access in the browser.
-3. Choose a date, edit the booking keywords if needed, then click **Find weekend
+3. Choose a date, then click **Find weekend
    travel**. The app reads matching Gmail candidates received from two weeks
    before the chosen date through that date, using Budapest time. For
    November 20, the search starts on November 6. Gemini extracts their
@@ -68,14 +68,15 @@ can lose them, so download the answers before leaving if you want to keep them.
    Batches of up to five candidates advance automatically, with Gemini requests
    spaced six seconds apart. If Gemini reports a quota limit, wait for it to
    reset, then use **Continue weekend scan**. Successes are reused within the session.
-4. To browse candidates before extraction, use **Search Gmail**, then preview or
+4. To browse candidates before extraction, use **Browse candidate emails**, then preview or
    extract selected emails. Search results show headers and may include other
    weekends because travel dates are checked after extraction. Check **Open in
    Gmail** with the correct account signed in to your browser.
 
 `credentials.json` and `token.json` are ignored by Git. The app creates and
 refreshes `token.json` locally with owner-only permissions on Unix. **Clear session**
-clears results and previews. **Connect Gmail** reconnects if access expires.
+clears results and previews. Use **Reconnect Gmail** if access expires or you
+want to switch accounts.
 External apps in Testing can receive [refresh tokens that expire after seven days](https://developers.google.com/identity/protocols/oauth2#expiration).
 
 Gmail messages use the same Gemini extraction as uploads. Search and preview
