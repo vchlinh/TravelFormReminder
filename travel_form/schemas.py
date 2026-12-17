@@ -19,7 +19,7 @@ def validate_local_time(value: time) -> time:
     return value
 
 
-# This contract describes HH:MM to Ollama and checks the parsed clock time in Python.
+# This contract describes HH:MM to Gemini and checks the parsed clock time in Python.
 LocalTime = Annotated[
     time,
     AfterValidator(validate_local_time),

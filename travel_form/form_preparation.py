@@ -1,4 +1,4 @@
-"""Prepare and format a trip draft without Streamlit or Ollama."""
+"""Prepare and format an editable trip draft."""
 
 import re
 from dataclasses import dataclass

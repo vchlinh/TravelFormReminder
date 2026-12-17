@@ -9,7 +9,6 @@ from pydantic import ValidationError
 
 from travel_form import extraction
 from travel_form.extraction import extract_email, parse_email, read_email
-from travel_form.ollama import OllamaClient
 from travel_form.schemas import AITTravelForm, BookingRelevance, EmailFacts, WeekendPlan
 
 
@@ -52,7 +51,7 @@ def test_source_metadata_comes_from_headers(tmp_path):
         "Gmail Message ID: 18fd3a9ba9c80872\n\nProperty: Riverside Hotel\n",
         encoding="utf-8",
     )
-    client = Mock(spec=OllamaClient)
+    client = Mock(spec=extraction.GeminiClient)
     facts = EmailFacts.model_validate_json(json.dumps({
         "booking_type": "accommodation", "status": "confirmed",
         "accommodations": [{"name": "Riverside Hotel"}],
@@ -92,7 +91,7 @@ def test_model_cannot_supply_provenance_fields():
      '"booking_references":["CANCEL123"]}', "cancelled"),
 ])
 def test_pipeline_preserves_classification(filename, payload, expected):
-    client = Mock(spec=OllamaClient)
+    client = Mock(spec=extraction.GeminiClient)
     client.extract.side_effect = [
         BookingRelevance(has_specific_booking=expected != "not_applicable"),
         EmailFacts.model_validate_json(payload),
@@ -117,7 +116,7 @@ def test_metadata_preserves_offset_and_missing_timezone():
 
 
 def test_promotions_skip_booking_extraction():
-    client = Mock(spec=OllamaClient)
+    client = Mock(spec=extraction.GeminiClient)
     client.extract.return_value = BookingRelevance(has_specific_booking=False)
     result = extract_email(SAMPLES / "email_08.txt", client)
     assert result.facts.booking_type.value == "unrelated"

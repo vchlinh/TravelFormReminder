@@ -72,7 +72,7 @@ as misses. This was one run per prompt on the development samples.
 ### Gemini experiment
 
 Gemini was introduced on `stage-2-streamlit` through `python main.py --provider
-gemini --all`. The default CLI path still uses local Ollama.
+gemini --all`. The CLI still defaulted to local Ollama at the time.
 
 On `experiment/gemini-extraction`, ran `gemini-3.5-flash-lite` on the same 10
 development emails using the same two-step extraction prompts and Pydantic
@@ -123,3 +123,12 @@ remain open. See [Connect Gmail](README.md#connect-gmail) for Google Cloud setup
   Mocked checks cover read-only authorization and refresh, MIME body selection,
   and the search-to-Gemini-to-draft flow, including pagination, resume caching,
   weekend filtering, and both automatic weekend-plan answers.
+
+## Gemini-only extraction
+
+- The Streamlit app and saved-email CLI both use the same Gemini client.
+  Run the CLI with `python main.py --file <path>` or `python main.py --all`.
+- Removed the Ollama client and its provider-specific tests. The earlier smoke
+  tests and benchmark results above document the prior implementation.
+- **34 tests passed.** CLI smoke checks verified single-email and batch JSON
+  output with mocked Gemini responses.

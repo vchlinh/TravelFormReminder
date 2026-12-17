@@ -1,4 +1,4 @@
-"""Development CLI for saved email extraction."""
+"""Extract saved emails using Google Gemini."""
 
 import argparse
 import json
@@ -6,7 +6,6 @@ import sys
 from pathlib import Path
 
 from travel_form.extraction import GeminiClient, extract_email
-from travel_form.ollama import OllamaClient, OllamaError
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
@@ -18,8 +17,6 @@ def main() -> int:
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--file", type=Path, help="Extract one saved email.")
     source.add_argument("--all", action="store_true", help="Extract all sample emails.")
-    parser.add_argument("--provider", choices=["ollama", "gemini"], default="ollama",
-                        help="Gemini sends email content to Google's API.")
     parser.add_argument("--output-dir", type=Path, help="Also save the JSON in this directory.")
     args = parser.parse_args()
 
@@ -29,7 +26,7 @@ def main() -> int:
         return 1
 
     try:
-        client = GeminiClient() if args.provider == "gemini" else OllamaClient()
+        client = GeminiClient()
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1
@@ -38,7 +35,7 @@ def main() -> int:
     for path in paths:
         try:
             results.append(extract_email(path, client).model_dump(mode="json"))
-        except (OSError, ValueError, OllamaError) as error:
+        except (OSError, ValueError) as error:
             print(f"{path.name}: {error}", file=sys.stderr)
             failed = True
 

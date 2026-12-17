@@ -1,9 +1,8 @@
 # AIT Travel Form Assistant
 
 Review saved booking emails and prepare an editable AIT Weekend Travel Form.
-Stage 1 extracts facts from each email using local `gemma3:4b`. Stage 2 adds a
-Streamlit interface for reviewing those facts and drafting answers. Stage 3 adds
-read-only Gmail as an optional input. See the
+The app uses Google Gemini to extract booking facts, Streamlit to review the
+results and draft answers, and read-only Gmail as an optional input. See the
 [travel form](docs/travel_form.md), [project proposal](docs/proposal.md), and
 [progress log](PROGRESS.md).
 
@@ -85,21 +84,14 @@ Original emails are displayed as text.
 
 ## Extract saved emails from the CLI
 
-The CLI defaults to local Ollama. With [Ollama](https://ollama.com/download)
-running, download the model with `ollama pull gemma3:4b`. See the
-[Ollama local-only instructions](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
-to disable cloud features in the local server.
+The CLI uses the same `GEMINI_API_KEY` and optional `GEMINI_MODEL` settings as
+Streamlit. It sends each selected email's subject and body to Google Gemini.
 
 ```bash
 python main.py --file data/sample_emails/email_01.txt
 python main.py --all
 python main.py --all --output-dir output
 ```
-
-### Try Gemini from the CLI
-
-Run `python main.py --provider gemini --all --output-dir output/gemini` to test
-the repository samples with the same Gemini settings as Streamlit.
 
 ### Output and saved email format
 
@@ -158,14 +150,12 @@ and manual edits separate from the original extraction.
 ```bash
 python -m pip install -r requirements-dev.txt
 python -m pytest -q
-RUN_OLLAMA_TESTS=1 python -m pytest -q tests/test_ollama_integration.py
 ```
 
-The default run tests parsing, schemas, source metadata, booking cards, Gmail OAuth
-and retrieval with mocks, and form preparation. The opt-in smoke tests use the installed model
-for promotion, cancellation, and embedded-instruction examples. The ten sample
-emails are a development dataset. Check accuracy on separate emails before
-drawing conclusions about other providers or formats.
+The suite tests parsing, schemas, source metadata, booking cards, form preparation,
+and mocked Gemini and Gmail requests. The ten sample emails are a development
+dataset. Check accuracy on separate emails before drawing conclusions about other
+formats.
 
 ## Review and limitations
 
